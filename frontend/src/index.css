@@ -1,0 +1,147 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #1a1a1a;
+  background: #fafafa;
+}
+
+body {
+  margin: 0;
+}
+
+.layout header {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  padding: 0.75rem 1.5rem;
+  background: #14213d;
+  color: #fff;
+}
+
+.brand {
+  font-weight: 600;
+}
+
+nav {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+nav a {
+  color: #cfd8ee;
+  text-decoration: none;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+}
+
+nav a:focus-visible {
+  outline: 2px solid #fca311;
+}
+
+nav a.active {
+  color: #fff;
+  background: #2b3a67;
+}
+
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.muted {
+  color: #5c5c5c;
+}
+
+.status {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.status-ok {
+  background: #d8f3dc;
+  color: #1b4332;
+}
+
+.status-bad {
+  background: #ffe3e3;
+  color: #7a1f1f;
+}
+
+.checks {
+  padding-left: 1.25rem;
+}
+
+.upload-form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 32rem;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+}
+
+.upload-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 500;
+}
+
+.upload-form button,
+table.documents button {
+  justify-self: start;
+  padding: 0.4rem 0.9rem;
+  cursor: pointer;
+}
+
+.field-error {
+  color: #7a1f1f;
+  font-weight: 400;
+  font-size: 0.875rem;
+}
+
+table.documents {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+
+table.documents th,
+table.documents td {
+  text-align: left;
+  padding: 0.5rem;
+  border-bottom: 1px solid #e3e3e3;
+  vertical-align: top;
+}
+
+table.documents td:last-child {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.badge {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.badge-ready {
+  background: #d8f3dc;
+  color: #1b4332;
+}
+
+.badge-failed {
+  background: #ffe3e3;
+  color: #7a1f1f;
+}
+
+.badge-pending,
+.badge-indexing {
+  background: #fff3cd;
+  color: #664d03;
+}

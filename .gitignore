@@ -1,0 +1,9 @@
+.env
+bin/
+obj/
+node_modules/
+dist/
+*.user
+.vs/
+evaluation/results/
+storage/

@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="FinancialRag.Api/FinancialRag.Api.csproj" />
+  <Project Path="FinancialRag.Application/FinancialRag.Application.csproj" />
+  <Project Path="FinancialRag.Domain/FinancialRag.Domain.csproj" />
+  <Project Path="FinancialRag.Infrastructure/FinancialRag.Infrastructure.csproj" />
+  <Project Path="FinancialRag.Tests/FinancialRag.Tests.csproj" />
+  <Project Path="FinancialRag.Worker/FinancialRag.Worker.csproj" />
+</Solution>
