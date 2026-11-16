@@ -28,6 +28,15 @@ public class DocumentEndpointTests
             Task.FromResult(new PagedResult<DocumentSummary>([], query.Page, query.PageSize, 0));
 
         public Task<DocumentDetail?> GetAsync(Guid organizationId, Guid documentId, CancellationToken ct) => Task.FromResult<DocumentDetail?>(null);
+        public DeleteDocumentOutcome DeleteResult { get; set; } = DeleteDocumentOutcome.NotFound;
+        public (Guid OrganizationId, Guid DocumentId)? LastDelete { get; private set; }
+
+        public Task<DeleteDocumentOutcome> DeleteAsync(Guid organizationId, Guid documentId, CancellationToken ct)
+        {
+            LastDelete = (organizationId, documentId);
+            return Task.FromResult(DeleteResult);
+        }
+
         public Task<StoredFile?> OpenFileAsync(Guid organizationId, Guid documentId, Guid? versionId, CancellationToken ct) => Task.FromResult<StoredFile?>(null);
         public Task<PagedResult<ChunkView>?> ListChunksAsync(Guid organizationId, Guid documentId, Guid? versionId, int page, int pageSize, CancellationToken ct) => Task.FromResult<PagedResult<ChunkView>?>(null);
         public Task<JobView?> GetJobAsync(Guid organizationId, Guid jobId, CancellationToken ct) => Task.FromResult<JobView?>(null);
@@ -189,6 +198,30 @@ public class DocumentEndpointTests
         var response = await client.PostAsync("/api/documents", form);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_maps_outcomes_and_passes_the_current_organization_and_document()
+    {
+        var service = new FakeService(new UploadOutcome.Accepted(Guid.Empty, Guid.Empty, Guid.Empty));
+        using var factory = Factory(service);
+        using var client = factory.CreateClient();
+        var id = Guid.NewGuid();
+        var url = $"/api/documents/{id}";
+
+        service.DeleteResult = DeleteDocumentOutcome.Deleted;
+        var response = await client.DeleteAsync(url);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsStringAsync());
+        Assert.Equal((FinancialRag.Infrastructure.Persistence.AppDbContext.DevelopmentOrganizationId, id), service.LastDelete!.Value);
+
+        service.DeleteResult = DeleteDocumentOutcome.InProgress;
+        response = await client.DeleteAsync(url);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("Wait for indexing", await response.Content.ReadAsStringAsync());
+
+        service.DeleteResult = DeleteDocumentOutcome.NotFound;
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync(url)).StatusCode);
     }
 
     [Fact]

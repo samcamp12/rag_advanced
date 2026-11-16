@@ -355,6 +355,36 @@ public sealed class DocumentService(
         return new DocumentDetail(ToSummary(document, counts), versions);
     }
 
+    public async Task<DeleteDocumentOutcome> DeleteAsync(Guid organizationId, Guid documentId, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Lock the parent against concurrent removal/metadata confirmation, and jobs against claims/retries.
+        var document = await db.Documents.FromSqlInterpolated(
+                $"SELECT * FROM documents WHERE id = {documentId} AND organization_id = {organizationId} FOR UPDATE")
+            .SingleOrDefaultAsync(ct);
+        if (document is null) return DeleteDocumentOutcome.NotFound;
+
+        var jobs = await db.IngestionJobs.FromSqlInterpolated($"""
+            SELECT j.* FROM ingestion_jobs j
+            JOIN document_versions v ON v.id = j.document_version_id
+            WHERE v.document_id = {documentId} AND v.organization_id = {organizationId}
+            FOR UPDATE OF j
+            """).AsNoTracking().ToListAsync(ct);
+        var versions = await db.DocumentVersions.AsNoTracking()
+            .Where(v => v.DocumentId == documentId).ToListAsync(ct);
+        if (versions.Any(v => v.Status is DocumentVersionStatus.Pending or DocumentVersionStatus.Indexing)
+            || jobs.Any(j => j.Status is IngestionJobStatus.Pending or IngestionJobStatus.Running))
+            return DeleteDocumentOutcome.InProgress;
+
+        var paths = versions.Select(v => ResolvePath(v.StoragePath)).Distinct().ToList();
+        // Database cascades remove every version, ingestion job, and indexed chunk (including vectors).
+        db.Documents.Remove(document);
+        await db.SaveChangesAsync(ct);
+        foreach (var path in paths) File.Delete(path); // Missing originals do not prevent removing the index.
+        await tx.CommitAsync(ct);
+        return DeleteDocumentOutcome.Deleted;
+    }
+
     public async Task<StoredFile?> OpenFileAsync(Guid organizationId, Guid documentId, Guid? versionId, CancellationToken ct)
     {
         var version = await FindVersionAsync(organizationId, documentId, versionId, ct);

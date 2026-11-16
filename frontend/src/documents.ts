@@ -166,6 +166,11 @@ export async function retryJob(jobId: string): Promise<void> {
   if (!response.ok) throw await toApiError(response)
 }
 
+export async function removeDocument(documentId: string): Promise<void> {
+  const response = await fetch(`/api/documents/${documentId}`, { method: 'DELETE' })
+  if (!response.ok) throw await toApiError(response)
+}
+
 export function isActive(status: VersionStatus): boolean {
   return status === 'pending' || status === 'indexing'
 }

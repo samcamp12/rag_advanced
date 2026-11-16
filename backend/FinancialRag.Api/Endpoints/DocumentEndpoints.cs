@@ -18,6 +18,7 @@ public static class DocumentEndpoints
         documents.MapPost("/", UploadAsync).DisableAntiforgery().WithName("UploadDocument");
         documents.MapGet("/", ListAsync).WithName("ListDocuments");
         documents.MapGet("/{id:guid}", GetAsync).WithName("GetDocument");
+        documents.MapDelete("/{id:guid}", DeleteAsync).WithName("DeleteDocument");
         documents.MapGet("/{id:guid}/file", GetFileAsync).WithName("GetDocumentFile");
         documents.MapGet("/{id:guid}/chunks", GetChunksAsync).WithName("GetDocumentChunks");
         documents.MapPost("/{id:guid}/confirm-metadata", ConfirmAsync).WithName("ConfirmDocumentMetadata");
@@ -111,6 +112,16 @@ public static class DocumentEndpoints
 
     private static async Task<IResult> GetAsync(Guid id, IDocumentService service, CancellationToken ct) =>
         await service.GetAsync(OrganizationId, id, ct) is { } detail ? Results.Ok(detail) : Results.NotFound();
+
+    private static async Task<IResult> DeleteAsync(Guid id, IDocumentService service, CancellationToken ct) =>
+        await service.DeleteAsync(OrganizationId, id, ct) switch
+        {
+            DeleteDocumentOutcome.Deleted => Results.NoContent(),
+            DeleteDocumentOutcome.NotFound => Results.NotFound(),
+            DeleteDocumentOutcome.InProgress => Results.Problem(
+                "Wait for indexing to finish before removing this document.", statusCode: StatusCodes.Status409Conflict),
+            _ => Results.Problem(),
+        };
 
     private static async Task<IResult> GetFileAsync(
         Guid id, Guid? versionId, HttpContext http, IDocumentService service, CancellationToken ct)

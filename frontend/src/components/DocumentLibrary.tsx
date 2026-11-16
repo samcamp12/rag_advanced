@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useState } from 'react'
-import { isActive, listDocuments, retryJob, type DocumentSummary } from '../documents'
+import { isActive, listDocuments, removeDocument, retryJob, type DocumentSummary } from '../documents'
 import { ReviewPanel } from './ReviewPanel'
 
 function fiscalLabel(d: DocumentSummary) {
@@ -39,6 +39,13 @@ export function DocumentLibrary() {
     mutationFn: retryJob,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['documents'] }),
   })
+  const remove = useMutation({
+    mutationFn: removeDocument,
+    onSuccess: async (_, documentId) => {
+      setReviewing((current) => current === documentId ? null : current)
+      await queryClient.invalidateQueries({ queryKey: ['documents'] })
+    },
+  })
 
   if (isPending) return <p role="status">Loading documents…</p>
   if (isError) {
@@ -53,6 +60,7 @@ export function DocumentLibrary() {
   return (
     <>
       {retry.isError && <p role="alert" className="status status-bad">{retry.error.message}</p>}
+      {remove.isError && <p role="alert" className="status status-bad">Could not remove document: {remove.error.message}</p>}
       <table className="documents">
         <thead>
           <tr>
@@ -101,12 +109,24 @@ export function DocumentLibrary() {
                   {d.currentVersion?.status === 'failed' && d.currentVersion.latestJob && (
                     <button
                       type="button"
-                      disabled={retry.isPending}
+                      disabled={retry.isPending || remove.isPending}
                       onClick={() => retry.mutate(d.currentVersion!.latestJob!.jobId)}
                     >
                       Retry
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={remove.isPending || retry.isPending || !!(d.currentVersion && isActive(d.currentVersion.status))}
+                    title={d.currentVersion && isActive(d.currentVersion.status) ? 'Wait for indexing to finish before removing this document.' : undefined}
+                    onClick={() => {
+                      if (window.confirm(`Remove "${d.title}"? This permanently deletes the uploaded file and all indexed chunks.`)) {
+                        remove.mutate(d.documentId)
+                      }
+                    }}
+                  >
+                    {remove.isPending && remove.variables === d.documentId ? 'Removing…' : 'Remove'}
+                  </button>
                 </td>
               </tr>
               {reviewing === d.documentId && d.currentVersion?.status === 'needs_review' && (

@@ -114,6 +114,13 @@ public sealed record ChunkView(
 
 public sealed record StoredFile(Stream Content, string Filename, string ContentType);
 
+public enum DeleteDocumentOutcome
+{
+    Deleted,
+    NotFound,
+    InProgress,
+}
+
 public interface IDocumentService
 {
     Task<UploadOutcome> UploadAsync(UploadDocumentRequest request, CancellationToken cancellationToken);
@@ -121,6 +128,9 @@ public interface IDocumentService
     Task<PagedResult<DocumentSummary>> ListAsync(DocumentListQuery query, CancellationToken cancellationToken);
 
     Task<DocumentDetail?> GetAsync(Guid organizationId, Guid documentId, CancellationToken cancellationToken);
+
+    /// <summary>Deletes all versions, chunks, jobs and original files; active ingestion must finish first.</summary>
+    Task<DeleteDocumentOutcome> DeleteAsync(Guid organizationId, Guid documentId, CancellationToken cancellationToken);
 
     Task<StoredFile?> OpenFileAsync(Guid organizationId, Guid documentId, Guid? versionId, CancellationToken cancellationToken);
 

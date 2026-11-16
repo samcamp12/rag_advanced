@@ -44,5 +44,8 @@ Metadata with all versions and jobs; indexed chunks (`chunkId`, `chunkNumber`, `
 ### `GET /api/documents/{id}/file?versionId=`
 The original uploaded file, byte for byte (`X-Content-Type-Options: nosniff`, range requests supported).
 
+### `DELETE /api/documents/{id}`
+Permanently removes the document, all versions and original files, ingestion jobs, and indexed chunks (including embeddings). Shared company records and index profiles are retained. Returns `204` on success, `404` for an unknown document in the current organization, or `409` while any version or job is pending or indexing. The Library's **Remove** action asks for confirmation and refreshes the list after success.
+
 ### `GET /api/ingestion-jobs/{jobId}` and `POST /api/ingestion-jobs/{jobId}/retry`
 Job `status` (`pending|running|completed|failed`), `stage` (`parsing|chunking|embedding|saving`), `attempts`, `lastError`. Retry re-queues a failed job (`202`); jobs in other states are returned unchanged.

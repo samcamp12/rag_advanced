@@ -90,6 +90,64 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/ingestion-jobs/j1/retry', { method: 'POST' }))
   })
 
+  it('confirms removal, sends DELETE for the selected document, and refreshes the library', async () => {
+    const other = doc({}, { documentId: 'd2', title: 'Other filing' })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json({ ...emptyList, items: [doc({}), other], totalCount: 2 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(json({ ...emptyList, items: [other], totalCount: 1 }))
+    const confirm = vi.fn().mockReturnValue(true)
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('confirm', confirm)
+    renderPage()
+
+    const row = (await screen.findByText('Aurora notes')).closest('tr')!
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove' }))
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Aurora notes'))
+    expect(fetchMock).toHaveBeenCalledWith('/api/documents/d1', { method: 'DELETE' })
+    await waitFor(() => expect(screen.queryByText('Aurora notes')).not.toBeInTheDocument())
+    expect(screen.getByText('Other filing')).toBeInTheDocument()
+  })
+
+  it('keeps the file when removal is cancelled', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ ...emptyList, items: [doc({})], totalCount: 1 }))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(false))
+    renderPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Aurora notes')).toBeInTheDocument()
+  })
+
+  it('shows removal progress and preserves the row with an error if deletion fails', async () => {
+    let finishDelete!: (response: Response) => void
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) =>
+      init?.method === 'DELETE'
+        ? new Promise<Response>((resolve) => { finishDelete = resolve })
+        : Promise.resolve(json({ ...emptyList, items: [doc({})], totalCount: 1 })))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
+    renderPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(await screen.findByRole('button', { name: 'Removing…' })).toBeDisabled()
+    finishDelete(json({ detail: 'Wait for indexing to finish.' }, 409))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not remove document: Wait for indexing to finish.')
+    expect(screen.getByText('Aurora notes')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled()
+  })
+
+  it.each(['pending', 'indexing'] as const)('disables removal while a document is %s', async (status) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...emptyList, items: [doc({ status })], totalCount: 1 })))
+    renderPage()
+
+    expect(await screen.findByRole('button', { name: 'Remove' })).toBeDisabled()
+  })
+
   it('rejects non-Markdown files without calling the API', async () => {
     const fetchMock = vi.fn().mockResolvedValue(json(emptyList))
     vi.stubGlobal('fetch', fetchMock)

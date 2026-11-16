@@ -60,6 +60,41 @@ public class IngestionLiveTests : IDisposable
         + $"Statements for the year ended June 30, 2026 and the year ended June 30, 2025.\n\n## Revenue\n\nRevenue was $1,234 million ({Guid.NewGuid()}).");
 
     [LiveFact]
+    public async Task Delete_removes_original_versions_jobs_and_index_and_allows_reupload()
+    {
+        var service = Service();
+        var request = Request($"# Removal {Guid.NewGuid()}\n\nRevenue was $47 million.");
+        var accepted = Assert.IsType<UploadOutcome.Accepted>(await service.UploadAsync(request, default));
+        var organizationId = request.OrganizationId;
+
+        Assert.Equal(DeleteDocumentOutcome.NotFound, await service.DeleteAsync(Guid.NewGuid(), accepted.DocumentId, default));
+        Assert.Equal(DeleteDocumentOutcome.InProgress, await service.DeleteAsync(organizationId, accepted.DocumentId, default));
+        Assert.NotNull(await service.GetAsync(organizationId, accepted.DocumentId, default));
+
+        var processor = Processor(new FakeEmbedder());
+        while (await processor.ProcessNextAsync("delete-test", default)) { }
+        Assert.True(await _db.DocumentChunks.AnyAsync(c => c.DocumentVersionId == accepted.VersionId));
+        var path = await _db.DocumentVersions.Where(v => v.Id == accepted.VersionId).Select(v => v.StoragePath).SingleAsync();
+        Assert.True(File.Exists(Path.Combine(_storage, path)));
+
+        _db.ChangeTracker.Clear();
+        Assert.Equal(DeleteDocumentOutcome.Deleted, await service.DeleteAsync(organizationId, accepted.DocumentId, default));
+        Assert.Null(await service.GetAsync(organizationId, accepted.DocumentId, default));
+        Assert.Null(await service.OpenFileAsync(organizationId, accepted.DocumentId, null, default));
+        Assert.False(await _db.DocumentVersions.AnyAsync(v => v.DocumentId == accepted.DocumentId));
+        Assert.False(await _db.IngestionJobs.AnyAsync(j => j.DocumentVersionId == accepted.VersionId));
+        Assert.False(await _db.DocumentChunks.AnyAsync(c => c.DocumentVersionId == accepted.VersionId));
+        Assert.False(File.Exists(Path.Combine(_storage, path)));
+        Assert.Equal(DeleteDocumentOutcome.NotFound, await service.DeleteAsync(organizationId, accepted.DocumentId, default));
+
+        var uploadedAgain = Assert.IsType<UploadOutcome.Accepted>(await service.UploadAsync(request, default));
+        Assert.NotEqual(accepted.DocumentId, uploadedAgain.DocumentId);
+        await processor.ProcessNextAsync("delete-test", default);
+        _db.ChangeTracker.Clear();
+        Assert.Equal(DeleteDocumentOutcome.Deleted, await service.DeleteAsync(organizationId, uploadedAgain.DocumentId, default));
+    }
+
+    [LiveFact]
     public async Task Upload_dedupes_indexes_and_exposes_chunks()
     {
         var markdown = $"# Aurora {Guid.NewGuid()}\n\nThe approved budget is $47.83 million.\n\n## Risks\n\nSupply constraints.";
