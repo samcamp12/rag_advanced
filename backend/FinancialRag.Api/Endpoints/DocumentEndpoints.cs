@@ -20,6 +20,7 @@ public static class DocumentEndpoints
         documents.MapGet("/{id:guid}", GetAsync).WithName("GetDocument");
         documents.MapGet("/{id:guid}/file", GetFileAsync).WithName("GetDocumentFile");
         documents.MapGet("/{id:guid}/chunks", GetChunksAsync).WithName("GetDocumentChunks");
+        documents.MapPost("/{id:guid}/confirm-metadata", ConfirmAsync).WithName("ConfirmDocumentMetadata");
 
         var jobs = app.MapGroup("/api/ingestion-jobs").WithTags("Ingestion");
         jobs.MapGet("/{id:guid}", GetJobAsync).WithName("GetIngestionJob");
@@ -61,25 +62,45 @@ public static class DocumentEndpoints
             else errors["periodEnd"] = ["periodEnd must be a date (yyyy-MM-dd)."];
         }
 
+        DateOnly? filingDate = null;
+        if (!string.IsNullOrWhiteSpace(form["filingDate"]))
+        {
+            if (DateOnly.TryParse(form["filingDate"], System.Globalization.CultureInfo.InvariantCulture, out var filed)) filingDate = filed;
+            else errors["filingDate"] = ["filingDate must be a date (yyyy-MM-dd)."];
+        }
+
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
         using var buffer = new MemoryStream((int)file.Length);
         await using (var stream = file.OpenReadStream()) await stream.CopyToAsync(buffer, ct);
 
         var metadata = new UploadMetadata(
-            form["ticker"], form["companyName"], form["title"], form["filingType"], fiscalYear, periodEnd, form["sourceUrl"]);
+            form["ticker"], form["companyName"], form["title"], form["filingType"], fiscalYear, periodEnd, form["sourceUrl"], filingDate);
         var outcome = await service.UploadAsync(
             new UploadDocumentRequest(OrganizationId, file.FileName, buffer.ToArray(), metadata), ct);
 
         return outcome switch
         {
             UploadOutcome.Accepted a => Results.Accepted(
-                $"/api/ingestion-jobs/{a.JobId}", new { a.DocumentId, a.VersionId, a.JobId }),
+                $"/api/ingestion-jobs/{a.JobId}", new { a.DocumentId, a.VersionId, a.JobId, a.Issues }),
+            UploadOutcome.NeedsReview r => Results.Accepted(
+                $"/api/documents/{r.DocumentId}", new { r.DocumentId, r.VersionId, JobId = (Guid?)null, NeedsReview = true, r.Issues }),
             UploadOutcome.Duplicate d => Results.Ok(new { d.DocumentId, d.VersionId, d.JobId, Duplicate = true }),
             UploadOutcome.Invalid i => Results.ValidationProblem(i.Errors.ToDictionary(e => e.Key, e => e.Value)),
             _ => Results.Problem(),
         };
     }
+
+    private static async Task<IResult> ConfirmAsync(
+        Guid id, ConfirmMetadataRequest body, IDocumentService service, CancellationToken ct) =>
+        await service.ConfirmMetadataAsync(OrganizationId, id, body, ct) switch
+        {
+            ConfirmOutcome.Confirmed c => Results.Accepted($"/api/ingestion-jobs/{c.JobId}", new { c.DocumentId, c.VersionId, c.JobId }),
+            ConfirmOutcome.Invalid i => Results.ValidationProblem(i.Errors.ToDictionary(e => e.Key, e => e.Value)),
+            ConfirmOutcome.NotInReview => Results.Problem("This document is not waiting for metadata review.", statusCode: StatusCodes.Status409Conflict),
+            ConfirmOutcome.NotFound => Results.NotFound(),
+            _ => Results.Problem(),
+        };
 
     private static async Task<IResult> ListAsync(
         IDocumentService service,

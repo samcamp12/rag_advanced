@@ -36,7 +36,9 @@ public sealed class IngestionProcessor(
         if (jobId is null) return false;
 
         db.ChangeTracker.Clear();
-        var job = await db.IngestionJobs.Include(j => j.DocumentVersion).SingleAsync(j => j.Id == jobId, ct);
+        var job = await db.IngestionJobs
+            .Include(j => j.DocumentVersion).ThenInclude(v => v!.Document).ThenInclude(d => d!.Company)
+            .SingleAsync(j => j.Id == jobId, ct);
         logger.LogInformation("Processing ingestion job {JobId} (attempt {Attempt}).", job.Id, job.Attempts);
 
         try
@@ -49,16 +51,19 @@ public sealed class IngestionProcessor(
             var chunks = FixedTokenChunker.Chunk(parsed, tokenizer, _options.ChunkSizeTokens, _options.ChunkOverlapTokens);
             if (chunks.Count == 0) throw new IngestionException("The document contains no indexable text.");
 
+            var info = HeaderInfo(job.DocumentVersion.Document!);
+            var headers = chunks.Select(c => ContextHeader.Build(info, c.SectionPath)).ToList();
+
             await SetStageAsync(job, "embedding", ct);
             var vectors = new List<float[]>(chunks.Count);
-            foreach (var batch in chunks.Chunk(_options.EmbeddingBatchSize))
+            foreach (var batch in Enumerable.Range(0, chunks.Count).Chunk(_options.EmbeddingBatchSize))
             {
-                vectors.AddRange(await embeddings.EmbedAsync(batch.Select(c => c.Text).ToList(), ct));
+                vectors.AddRange(await embeddings.EmbedAsync(batch.Select(i => headers[i] + "\n\n" + chunks[i].Text).ToList(), ct));
                 await ExtendLeaseAsync(job, ct);
             }
 
             await SetStageAsync(job, "saving", ct);
-            await SaveIndexAsync(job, parsed, chunks, vectors, ct);
+            await SaveIndexAsync(job, parsed, chunks, headers, vectors, ct);
             logger.LogInformation("Ingestion job {JobId} completed with {Count} chunks.", job.Id, chunks.Count);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -129,8 +134,12 @@ public sealed class IngestionProcessor(
         await db.SaveChangesAsync(ct);
     }
 
+    private static ContextHeaderInfo HeaderInfo(Document d) => new(
+        d.Company?.Name, d.Company?.Ticker, d.CompanyNameAsFiled, d.TickerAsFiled,
+        d.FilingType, d.PeriodEnd, d.FiscalYear, d.FiscalQuarter, d.FilingDate);
+
     private async Task SaveIndexAsync(
-        IngestionJob job, ParsedDocument parsed, IReadOnlyList<TextChunk> chunks, List<float[]> vectors, CancellationToken ct)
+        IngestionJob job, ParsedDocument parsed, IReadOnlyList<TextChunk> chunks, List<string> headers, List<float[]> vectors, CancellationToken ct)
     {
         var profile = await GetOrCreateProfileAsync(ct);
 
@@ -149,6 +158,7 @@ public sealed class IngestionProcessor(
                 IndexProfileId = profile.Id,
                 ChunkNumber = c.Number,
                 SectionPath = c.SectionPath is { Length: > 1000 } p ? p[..1000] : c.SectionPath,
+                ContextHeader = headers[i] is { Length: > 2000 } h ? h[..2000] : headers[i],
                 PageStart = c.PageStart,
                 PageEnd = c.PageEnd,
                 Text = c.Text,
@@ -171,10 +181,13 @@ public sealed class IngestionProcessor(
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>Chunk strategy as stored on the index profile; the header version makes pre-header indexes a distinct profile.</summary>
+    private static readonly string ChunkStrategy = $"{FixedTokenChunker.Strategy}+{ContextHeader.Version}";
+
     private async Task<IndexProfile> GetOrCreateProfileAsync(CancellationToken ct)
     {
         Task<IndexProfile?> Find() => db.IndexProfiles.FirstOrDefaultAsync(p =>
-            p.ParserVersion == parser.ParserVersion && p.ChunkStrategy == FixedTokenChunker.Strategy
+            p.ParserVersion == parser.ParserVersion && p.ChunkStrategy == ChunkStrategy
             && p.ChunkSize == _options.ChunkSizeTokens && p.Overlap == _options.ChunkOverlapTokens
             && p.EmbeddingModel == embeddings.Model && p.EmbeddingDimensions == embeddings.Dimensions, ct);
 
@@ -185,7 +198,7 @@ public sealed class IngestionProcessor(
         {
             Id = Guid.NewGuid(),
             ParserVersion = parser.ParserVersion,
-            ChunkStrategy = FixedTokenChunker.Strategy,
+            ChunkStrategy = ChunkStrategy,
             ChunkSize = _options.ChunkSizeTokens,
             Overlap = _options.ChunkOverlapTokens,
             EmbeddingModel = embeddings.Model,

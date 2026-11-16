@@ -145,3 +145,58 @@ table.documents td:last-child {
   background: #fff3cd;
   color: #664d03;
 }
+
+.badge-needs_review {
+  background: #ffd8a8;
+  color: #7c3a00;
+}
+
+.status-warn {
+  background: #fff3cd;
+  color: #664d03;
+  font-weight: 400;
+}
+
+.issues {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  font-weight: 400;
+}
+
+.issue-blocking {
+  color: #7a1f1f;
+}
+
+.issue-warning {
+  color: #664d03;
+}
+
+.issue-info {
+  color: #495057;
+}
+
+table.documents td.review-cell {
+  display: block;
+}
+
+.review-panel {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 32rem;
+  padding: 1rem;
+  background: #fffaf0;
+  border: 1px solid #f0c987;
+  border-radius: 6px;
+}
+
+.review-panel label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 500;
+}
+
+.review-panel button {
+  justify-self: start;
+  padding: 0.4rem 0.9rem;
+  cursor: pointer;
+}

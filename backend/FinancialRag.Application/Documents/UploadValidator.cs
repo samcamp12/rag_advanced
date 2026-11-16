@@ -11,16 +11,19 @@ public sealed record UploadMetadata(
     string? FilingType,
     int? FiscalYear,
     DateOnly? PeriodEnd,
-    string? SourceUrl);
+    string? SourceUrl,
+    DateOnly? FilingDate = null);
 
+/// <summary>User-supplied values after validation; null means "not provided, detect it from the file".</summary>
 public sealed record ValidatedMetadata(
-    string Ticker,
+    string? Ticker,
     string? CompanyName,
     string? Title,
-    FilingType FilingType,
+    FilingType? FilingType,
     int? FiscalYear,
     DateOnly? PeriodEnd,
-    string? SourceUrl);
+    string? SourceUrl,
+    DateOnly? FilingDate = null);
 
 public sealed record ValidationOutcome<T>(T? Value, IReadOnlyDictionary<string, string[]> Errors)
 {
@@ -71,12 +74,15 @@ public static partial class UploadValidator
         var errors = new Dictionary<string, string[]>();
 
         var ticker = m.Ticker?.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(ticker) || !TickerPattern().IsMatch(ticker))
-            errors["ticker"] = ["A ticker such as CRCL is required (letters, digits, '.', '-'; max 16 characters)."];
+        if (!string.IsNullOrEmpty(ticker) && !TickerPattern().IsMatch(ticker))
+            errors["ticker"] = ["A ticker such as CRCL may contain letters, digits, '.', '-' (max 16 characters)."];
 
-        var filingType = FilingType.Other;
-        if (!string.IsNullOrWhiteSpace(m.FilingType) && !TryParseFilingType(m.FilingType, out filingType))
-            errors["filingType"] = ["filingType must be one of 10-K, 10-Q, OTHER."];
+        FilingType? filingType = null;
+        if (!string.IsNullOrWhiteSpace(m.FilingType))
+        {
+            if (TryParseFilingType(m.FilingType, out var parsed)) filingType = parsed;
+            else errors["filingType"] = ["filingType must be one of 10-K, 10-Q, 20-F, 6-K, OTHER."];
+        }
 
         if (m.FiscalYear is < 1990 or > 2100)
             errors["fiscalYear"] = ["fiscalYear must be between 1990 and 2100."];
@@ -99,13 +105,14 @@ public static partial class UploadValidator
         if (errors.Count > 0) return new(null, errors);
 
         return new(new ValidatedMetadata(
-            ticker!,
+            string.IsNullOrEmpty(ticker) ? null : ticker,
             string.IsNullOrWhiteSpace(m.CompanyName) ? null : m.CompanyName.Trim(),
             string.IsNullOrWhiteSpace(m.Title) ? null : m.Title.Trim(),
             filingType,
             m.FiscalYear,
             m.PeriodEnd,
-            sourceUrl), errors);
+            sourceUrl,
+            m.FilingDate), errors);
     }
 
     public static bool TryParseFilingType(string value, out FilingType type)
@@ -114,6 +121,8 @@ public static partial class UploadValidator
         {
             case "10-K": type = FilingType.TenK; return true;
             case "10-Q": type = FilingType.TenQ; return true;
+            case "20-F": type = FilingType.TwentyF; return true;
+            case "6-K": type = FilingType.SixK; return true;
             case "OTHER": type = FilingType.Other; return true;
             default: type = FilingType.Other; return false;
         }
@@ -126,6 +135,8 @@ public static partial class UploadValidator
     {
         FilingType.TenK => "10-K",
         FilingType.TenQ => "10-Q",
+        FilingType.TwentyF => "20-F",
+        FilingType.SixK => "6-K",
         _ => "OTHER",
     };
 }

@@ -21,22 +21,29 @@ Linux/macOS: the same steps work; use `export` / a `.env` loader instead of the 
 ## Quick start
 
 ```powershell
-Copy-Item .env.example .env        # then edit the connection string
-# create the database and install pgvector: docs/RUNBOOK.md
+# Make sure .env has your PostgreSQL connection string; setup details: docs/RUNBOOK.md
 .\scripts\migrate.ps1              # creates the 'vector' extension and tables
-.\scripts\dev.ps1                  # API :5110, ingestion worker, UI :5173
+.\scripts\dev.ps1                  # starts the API, ingestion worker, and UI
 ```
+
+Once the UI is ready, open http://localhost:5173. Stop the app with Ctrl+C in the terminal running `dev.ps1`.
 
 Open http://localhost:5173/settings to see readiness (database, pgvector, migrations, OpenAI key). Health and tests need no API key. **Indexing needs `OpenAI__ApiKey`** in `.env`; without it an upload is accepted, but its job fails with a clear message and can be retried from the Documents page once the key is set.
 
 ## Upload a Markdown file
 
-Documents page → choose a `.md`/`.markdown` file, enter a ticker (CRCL, NBIS, IREN, BE are seeded; another ticker also needs a company name), optional filing type/year/period/source URL → **Upload and index**. The status goes pending → indexing → ready. The same file (SHA-256) uploaded twice is not duplicated. Limits: UTF-8 text, 10 MB by default (`Ingestion__MaxUploadBytes`).
+Name EDGAR exports like `20251112-10-Q-Circle Internet Group, Inc.-0001876042-25-000047.md` (filing date, form, company, accession number). Upload from the Documents page and leave the metadata fields empty: the form type, filing date, period end, ticker, company and fiscal year/quarter are read from the file name and the filing's cover page (10-K, 10-Q, 20-F and 6-K; amendments are not supported yet). Whatever you type is checked against the document. A conflict, such as a ticker that disagrees with the cover page, stores the file as **needs review** and nothing is indexed until you open **Review** in the library and confirm. The status goes pending → indexing → ready. The same file (SHA-256) or the same accession number uploaded twice is not duplicated. Limits: UTF-8 text, 10 MB by default (`Ingestion__MaxUploadBytes`).
+
+Many files at once (the API must be running):
+
+```powershell
+.\scripts\import-folder.ps1 -Path C:\Users\me\Downloads\documents
+```
 
 Or via API:
 
 ```powershell
-curl.exe -F "file=@notes.md" -F "ticker=CRCL" -F "filingType=10-Q" -F "fiscalYear=2025" http://localhost:5110/api/documents
+curl.exe -F "file=@20251112-10-Q-Circle Internet Group, Inc.-0001876042-25-000047.md" http://localhost:5110/api/documents
 ```
 
 ## Verify

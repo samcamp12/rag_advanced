@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Fragment, useState } from 'react'
 import { isActive, listDocuments, retryJob, type DocumentSummary } from '../documents'
+import { ReviewPanel } from './ReviewPanel'
+
+function fiscalLabel(d: DocumentSummary) {
+  if (d.fiscalYear === null) return '—'
+  return d.fiscalQuarter === null ? `FY${d.fiscalYear}` : `FY${d.fiscalYear} Q${d.fiscalQuarter}`
+}
 
 function StatusCell({ document }: { document: DocumentSummary }) {
   const version = document.currentVersion
@@ -8,7 +15,7 @@ function StatusCell({ document }: { document: DocumentSummary }) {
 
   return (
     <>
-      <span className={`badge badge-${version.status}`}>{version.status}</span>
+      <span className={`badge badge-${version.status}`}>{version.status.replace('_', ' ')}</span>
       {isActive(version.status) && job?.stage && <span className="muted"> {job.stage}…</span>}
       {version.status === 'failed' && job?.lastError && (
         <div role="alert" className="field-error">
@@ -21,6 +28,7 @@ function StatusCell({ document }: { document: DocumentSummary }) {
 
 export function DocumentLibrary() {
   const queryClient = useQueryClient()
+  const [reviewing, setReviewing] = useState<string | null>(null)
   const { data, isPending, isError, error } = useQuery({
     queryKey: ['documents'],
     queryFn: ({ signal }) => listDocuments(signal),
@@ -51,7 +59,9 @@ export function DocumentLibrary() {
             <th>Title</th>
             <th>Company</th>
             <th>Type</th>
-            <th>FY</th>
+            <th>Period end</th>
+            <th>Fiscal</th>
+            <th>Filed</th>
             <th>Status</th>
             <th>Chunks</th>
             <th>Actions</th>
@@ -59,33 +69,54 @@ export function DocumentLibrary() {
         </thead>
         <tbody>
           {data.items.map((d) => (
-            <tr key={d.documentId}>
-              <td>
-                {d.title}
-                <div className="muted">{d.currentVersion?.filename}</div>
-              </td>
-              <td>{d.ticker}</td>
-              <td>{d.filingType}</td>
-              <td>{d.fiscalYear ?? '—'}</td>
-              <td>
-                <StatusCell document={d} />
-              </td>
-              <td>{d.currentVersion?.chunkCount ?? 0}</td>
-              <td>
-                <a href={`/api/documents/${d.documentId}/file`} download>
-                  Download
-                </a>
-                {d.currentVersion?.status === 'failed' && d.currentVersion.latestJob && (
-                  <button
-                    type="button"
-                    disabled={retry.isPending}
-                    onClick={() => retry.mutate(d.currentVersion!.latestJob!.jobId)}
-                  >
-                    Retry
-                  </button>
-                )}
-              </td>
-            </tr>
+            <Fragment key={d.documentId}>
+              <tr>
+                <td>
+                  {d.title}
+                  <div className="muted">{d.currentVersion?.filename}</div>
+                </td>
+                <td>
+                  {d.ticker ?? '—'}
+                  {d.tickerAsFiled && d.tickerAsFiled !== d.ticker && (
+                    <div className="muted">filed as {d.tickerAsFiled}</div>
+                  )}
+                </td>
+                <td>{d.filingType}</td>
+                <td>{d.periodEnd ?? '—'}</td>
+                <td>{fiscalLabel(d)}</td>
+                <td>{d.filingDate ?? '—'}</td>
+                <td>
+                  <StatusCell document={d} />
+                </td>
+                <td>{d.currentVersion?.chunkCount ?? 0}</td>
+                <td>
+                  <a href={`/api/documents/${d.documentId}/file`} download>
+                    Download
+                  </a>
+                  {d.currentVersion?.status === 'needs_review' && (
+                    <button type="button" onClick={() => setReviewing(d.documentId)}>
+                      Review
+                    </button>
+                  )}
+                  {d.currentVersion?.status === 'failed' && d.currentVersion.latestJob && (
+                    <button
+                      type="button"
+                      disabled={retry.isPending}
+                      onClick={() => retry.mutate(d.currentVersion!.latestJob!.jobId)}
+                    >
+                      Retry
+                    </button>
+                  )}
+                </td>
+              </tr>
+              {reviewing === d.documentId && d.currentVersion?.status === 'needs_review' && (
+                <tr>
+                  <td colSpan={9} className="review-cell">
+                    <ReviewPanel document={d} onDone={() => setReviewing(null)} />
+                  </td>
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
       </table>

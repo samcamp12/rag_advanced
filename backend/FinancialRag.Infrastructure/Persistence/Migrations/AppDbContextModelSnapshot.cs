@@ -37,6 +37,14 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("cik");
 
+                    b.Property<int?>("FiscalYearEndDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("fiscal_year_end_day");
+
+                    b.Property<int?>("FiscalYearEndMonth")
+                        .HasColumnType("integer")
+                        .HasColumnName("fiscal_year_end_month");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -85,7 +93,7 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("FinancialRag.Domain.Entities.Document", b =>
+            modelBuilder.Entity("FinancialRag.Domain.Entities.CompanyIdentifier", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -96,9 +104,91 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<DateOnly?>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id")
+                        .HasName("pk_company_identifiers");
+
+                    b.HasIndex("Kind", "Value")
+                        .HasDatabaseName("ix_company_identifiers_kind_value");
+
+                    b.HasIndex("CompanyId", "Kind", "Value")
+                        .IsUnique()
+                        .HasDatabaseName("ix_company_identifiers_company_id_kind_value");
+
+                    b.ToTable("company_identifiers", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-0000000000d1"),
+                            CompanyId = new Guid("00000000-0000-0000-0000-0000000000c2"),
+                            Kind = "ticker",
+                            Source = "seed",
+                            Value = "YNDX"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-0000000000d2"),
+                            CompanyId = new Guid("00000000-0000-0000-0000-0000000000c2"),
+                            Kind = "name",
+                            Source = "seed",
+                            Value = "Yandex N.V."
+                        });
+                });
+
+            modelBuilder.Entity("FinancialRag.Domain.Entities.Document", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AccessionNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("accession_number");
+
+                    b.Property<Guid?>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("CompanyNameAsFiled")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("company_name_as_filed");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<DateOnly?>("FilingDate")
+                        .HasColumnType("date")
+                        .HasColumnName("filing_date");
 
                     b.Property<string>("FilingType")
                         .IsRequired()
@@ -106,9 +196,25 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(8)")
                         .HasColumnName("filing_type");
 
+                    b.Property<int?>("FiscalQuarter")
+                        .HasColumnType("integer")
+                        .HasColumnName("fiscal_quarter");
+
                     b.Property<int?>("FiscalYear")
                         .HasColumnType("integer")
                         .HasColumnName("fiscal_year");
+
+                    b.Property<DateTimeOffset?>("MetadataConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("metadata_confirmed_at");
+
+                    b.Property<string>("MetadataReview")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metadata_review");
+
+                    b.Property<string>("MetadataSources")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metadata_sources");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
@@ -123,6 +229,11 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("source_url");
 
+                    b.Property<string>("TickerAsFiled")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("ticker_as_filed");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -132,8 +243,15 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_documents");
 
-                    b.HasIndex("CompanyId")
-                        .HasDatabaseName("ix_documents_company_id");
+                    b.HasIndex("CompanyId", "FilingDate")
+                        .HasDatabaseName("ix_documents_company_id_filing_date");
+
+                    b.HasIndex("CompanyId", "PeriodEnd")
+                        .HasDatabaseName("ix_documents_company_id_period_end");
+
+                    b.HasIndex("OrganizationId", "AccessionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_documents_organization_id_accession_number");
 
                     b.HasIndex("OrganizationId", "CompanyId")
                         .HasDatabaseName("ix_documents_organization_id_company_id");
@@ -151,6 +269,11 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                     b.Property<int>("ChunkNumber")
                         .HasColumnType("integer")
                         .HasColumnName("chunk_number");
+
+                    b.Property<string>("ContextHeader")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("context_header");
 
                     b.Property<Guid>("DocumentVersionId")
                         .HasColumnType("uuid")
@@ -177,7 +300,7 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("tsvector")
                         .HasColumnName("search_vector")
-                        .HasComputedColumnSql("to_tsvector('english'::regconfig, text)", true);
+                        .HasComputedColumnSql("to_tsvector('english'::regconfig, coalesce(context_header, '') || ' ' || text)", true);
 
                     b.Property<string>("SectionPath")
                         .HasMaxLength(1000)
@@ -438,13 +561,22 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FinancialRag.Domain.Entities.CompanyIdentifier", b =>
+                {
+                    b.HasOne("FinancialRag.Domain.Entities.Company", null)
+                        .WithMany("Identifiers")
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_company_identifiers_companies_company_id");
+                });
+
             modelBuilder.Entity("FinancialRag.Domain.Entities.Document", b =>
                 {
                     b.HasOne("FinancialRag.Domain.Entities.Company", "Company")
                         .WithMany()
                         .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_documents_companies_company_id");
 
                     b.HasOne("FinancialRag.Domain.Entities.Organization", null)
@@ -496,6 +628,11 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_ingestion_jobs_document_versions_document_version_id");
 
                     b.Navigation("DocumentVersion");
+                });
+
+            modelBuilder.Entity("FinancialRag.Domain.Entities.Company", b =>
+                {
+                    b.Navigation("Identifiers");
                 });
 
             modelBuilder.Entity("FinancialRag.Domain.Entities.Document", b =>

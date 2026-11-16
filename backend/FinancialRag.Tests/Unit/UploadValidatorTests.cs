@@ -77,17 +77,28 @@ public class UploadValidatorTests
     }
 
     [Fact]
-    public void Filing_type_defaults_to_other()
+    public void Filing_type_is_null_when_not_provided_so_it_can_be_detected()
     {
         var result = UploadValidator.ValidateMetadata(new UploadMetadata("BE", null, null, null, null, null, null));
 
-        Assert.Equal(FilingType.Other, result.Value!.FilingType);
+        Assert.Null(result.Value!.FilingType);
+    }
+
+    [Theory]
+    [InlineData("20-F", FilingType.TwentyF)]
+    [InlineData("6-k", FilingType.SixK)]
+    public void Foreign_private_issuer_forms_are_accepted(string value, FilingType expected)
+    {
+        var result = UploadValidator.ValidateMetadata(new UploadMetadata(null, null, null, value, null, null, null));
+
+        Assert.Equal(expected, result.Value!.FilingType);
+        Assert.Null(result.Value.Ticker);
     }
 
     [Fact]
     public void Metadata_reports_every_invalid_field()
     {
-        var result = UploadValidator.ValidateMetadata(new UploadMetadata("", null, null, "8-K", 1800, null, "javascript:alert(1)"));
+        var result = UploadValidator.ValidateMetadata(new UploadMetadata("1 bad!", null, null, "8-K", 1800, null, "javascript:alert(1)"));
 
         Assert.False(result.IsValid);
         Assert.Equal(["filingType", "fiscalYear", "sourceUrl", "ticker"], result.Errors.Keys.Order().ToArray());

@@ -6,11 +6,15 @@ public enum FilingType
 {
     TenK,
     TenQ,
+    TwentyF,
+    SixK,
     Other,
 }
 
 public enum DocumentVersionStatus
 {
+    /// <summary>Metadata found a conflict; nothing is indexed until a user confirms it.</summary>
+    NeedsReview,
     Pending,
     Indexing,
     Ready,
@@ -29,13 +33,41 @@ public class Document
 {
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
-    public Guid CompanyId { get; set; }
+
+    /// <summary>Null only while the document is waiting for review and its company is still unresolved.</summary>
+    public Guid? CompanyId { get; set; }
+
     public Company? Company { get; set; }
     public required string Title { get; set; }
     public FilingType FilingType { get; set; }
+
+    /// <summary>Fiscal year is named after the calendar year in which it ends.</summary>
     public int? FiscalYear { get; set; }
+
+    /// <summary>1-4 for quarterly filings; null for annual reports.</summary>
+    public int? FiscalQuarter { get; set; }
+
+    /// <summary>The period the numbers describe (e.g. 2026-09-30).</summary>
     public DateOnly? PeriodEnd { get; set; }
+
+    /// <summary>The date the filing became public (EDGAR filing date).</summary>
+    public DateOnly? FilingDate { get; set; }
+
+    public string? AccessionNumber { get; set; }
+
+    /// <summary>Ticker and registrant name exactly as printed on the filing; they can differ from the current company.</summary>
+    public string? TickerAsFiled { get; set; }
+
+    public string? CompanyNameAsFiled { get; set; }
     public string? SourceUrl { get; set; }
+
+    /// <summary>JSON object: metadata field name -> where the value came from.</summary>
+    public string? MetadataSources { get; set; }
+
+    /// <summary>JSON: the issues found while resolving metadata and the values proposed for review.</summary>
+    public string? MetadataReview { get; set; }
+
+    public DateTimeOffset? MetadataConfirmedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public List<DocumentVersion> Versions { get; set; } = [];
 }
@@ -103,6 +135,9 @@ public class DocumentChunk
     public Guid IndexProfileId { get; set; }
     public int ChunkNumber { get; set; }
     public string? SectionPath { get; set; }
+
+    /// <summary>Company/filing/period line that was embedded and indexed together with <see cref="Text"/>; never shown as evidence.</summary>
+    public string? ContextHeader { get; set; }
 
     /// <summary>Null when page provenance is unknown (always the case for Markdown).</summary>
     public int? PageStart { get; set; }

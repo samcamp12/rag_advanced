@@ -10,7 +10,11 @@ public sealed record UploadDocumentRequest(
 
 public abstract record UploadOutcome
 {
-    public sealed record Accepted(Guid DocumentId, Guid VersionId, Guid JobId) : UploadOutcome;
+    /// <summary>Queued for indexing; <paramref name="Issues"/> holds non-blocking notes about the detected metadata.</summary>
+    public sealed record Accepted(Guid DocumentId, Guid VersionId, Guid JobId, IReadOnlyList<MetadataIssue>? Issues = null) : UploadOutcome;
+
+    /// <summary>Stored but not queued: the metadata conflicts and a user must confirm it first.</summary>
+    public sealed record NeedsReview(Guid DocumentId, Guid VersionId, IReadOnlyList<MetadataIssue> Issues) : UploadOutcome;
 
     /// <summary>Identical content (SHA-256) already uploaded in this organization; nothing new was created.</summary>
     public sealed record Duplicate(Guid DocumentId, Guid VersionId, Guid? JobId) : UploadOutcome;
@@ -41,19 +45,52 @@ public sealed record VersionView(
     int ChunkCount,
     JobView? LatestJob);
 
+public sealed record DocumentMetadataView(
+    IReadOnlyDictionary<string, string> Sources,
+    IReadOnlyList<MetadataIssue> Issues,
+    string? ProposedTicker,
+    string? ProposedCompanyName,
+    DateTimeOffset? ConfirmedAt);
+
 public sealed record DocumentSummary(
     Guid DocumentId,
     string Title,
-    string Ticker,
-    string CompanyName,
+    string? Ticker,
+    string? CompanyName,
     string FilingType,
     int? FiscalYear,
+    int? FiscalQuarter,
+    DateOnly? FilingDate,
     DateOnly? PeriodEnd,
+    string? AccessionNumber,
+    string? TickerAsFiled,
+    string? CompanyNameAsFiled,
     string? SourceUrl,
     DateTimeOffset CreatedAt,
+    DocumentMetadataView Metadata,
     VersionView? CurrentVersion);
 
 public sealed record DocumentDetail(DocumentSummary Summary, IReadOnlyList<VersionView> Versions);
+
+/// <summary>What a user decides when resolving a document that is waiting for review; null fields keep the stored value.</summary>
+public sealed record ConfirmMetadataRequest(
+    string? Ticker,
+    string? CompanyName,
+    string? FilingType,
+    DateOnly? FilingDate,
+    DateOnly? PeriodEnd,
+    int? FiscalYear);
+
+public abstract record ConfirmOutcome
+{
+    public sealed record Confirmed(Guid DocumentId, Guid VersionId, Guid JobId) : ConfirmOutcome;
+
+    public sealed record NotFound : ConfirmOutcome;
+
+    public sealed record NotInReview : ConfirmOutcome;
+
+    public sealed record Invalid(IReadOnlyDictionary<string, string[]> Errors) : ConfirmOutcome;
+}
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
 
@@ -92,13 +129,24 @@ public interface IDocumentService
 
     Task<JobView?> GetJobAsync(Guid organizationId, Guid jobId, CancellationToken cancellationToken);
 
+    /// <summary>Applies the user's decision to a document in <c>needs_review</c> and queues it for indexing.</summary>
+    Task<ConfirmOutcome> ConfirmMetadataAsync(
+        Guid organizationId, Guid documentId, ConfirmMetadataRequest request, CancellationToken cancellationToken);
+
     /// <summary>Re-queues a failed job; jobs in any other state are returned unchanged. Null when not found.</summary>
     Task<JobView?> RetryJobAsync(Guid organizationId, Guid jobId, CancellationToken cancellationToken);
 }
 
 public static class StatusNames
 {
-    public static string ToApi(DocumentVersionStatus s) => s.ToString().ToLowerInvariant();
+    public static string ToApi(DocumentVersionStatus s) => ToSnake(s.ToString());
 
-    public static string ToApi(IngestionJobStatus s) => s.ToString().ToLowerInvariant();
+    public static string ToApi(IngestionJobStatus s) => ToSnake(s.ToString());
+
+    /// <summary>Accepts "needs_review", "needsreview" and "NeedsReview".</summary>
+    public static bool TryParse(string? value, out DocumentVersionStatus status) =>
+        Enum.TryParse(value?.Replace("_", ""), true, out status);
+
+    public static string ToSnake(string pascal) =>
+        string.Concat(pascal.Select((c, i) => i > 0 && char.IsUpper(c) ? "_" + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()));
 }

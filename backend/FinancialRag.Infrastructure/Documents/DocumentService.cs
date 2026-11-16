@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using FinancialRag.Application.Documents;
 using FinancialRag.Application.Ingestion;
 using FinancialRag.Domain.Entities;
@@ -32,17 +33,16 @@ public sealed class DocumentService(
         var existing = await FindDuplicateAsync(request.OrganizationId, sha256, ct);
         if (existing is not null) return existing;
 
-        var company = await db.Companies.FirstOrDefaultAsync(c => c.Ticker == meta.Ticker, ct);
-        if (company is null)
+        var accession = FilenameMetadataParser.Parse(filename)?.AccessionNumber;
+        if (accession is not null)
         {
-            if (meta.CompanyName is null)
-                return new UploadOutcome.Invalid(new Dictionary<string, string[]>
-                {
-                    ["companyName"] = [$"Unknown ticker {meta.Ticker}; provide companyName to add it."],
-                });
-            company = new Company { Id = Guid.NewGuid(), Name = meta.CompanyName, Ticker = meta.Ticker };
-            db.Companies.Add(company);
+            var sameFiling = await FindDuplicateByAccessionAsync(request.OrganizationId, accession, ct);
+            if (sameFiling is not null) return sameFiling;
         }
+
+        var markdown = new UTF8Encoding(false).GetString(request.Content).TrimStart('\uFEFF');
+        var resolved = MetadataResolver.Resolve(filename, markdown, meta, await LoadKnownCompaniesAsync(ct));
+        var needsReview = resolved.NeedsReview;
 
         var now = clock.GetUtcNow();
         var documentId = Guid.NewGuid();
@@ -50,16 +50,28 @@ public sealed class DocumentService(
         var jobId = Guid.NewGuid();
         var relativePath = Path.Combine(request.OrganizationId.ToString("N"), versionId.ToString("N") + ".md");
 
+        // A document that needs review keeps its proposed company but is not indexed, so it can never answer a question.
+        var companyId = needsReview ? resolved.Company?.Id : await ApplyCompanyAsync(resolved, ct);
+        var review = new MetadataReviewData(
+            resolved.Issues, resolved.Ticker, resolved.CompanyName ?? resolved.Company?.Name);
+
         db.Documents.Add(new Document
         {
             Id = documentId,
             OrganizationId = request.OrganizationId,
-            CompanyId = company.Id,
+            CompanyId = companyId,
             Title = meta.Title ?? Path.GetFileNameWithoutExtension(filename),
-            FilingType = meta.FilingType,
-            FiscalYear = meta.FiscalYear,
-            PeriodEnd = meta.PeriodEnd,
+            FilingType = resolved.FilingType,
+            FiscalYear = resolved.FiscalYear,
+            FiscalQuarter = resolved.FiscalQuarter,
+            PeriodEnd = resolved.PeriodEnd,
+            FilingDate = resolved.FilingDate,
+            AccessionNumber = resolved.AccessionNumber,
+            TickerAsFiled = resolved.TickerAsFiled,
+            CompanyNameAsFiled = resolved.CompanyNameAsFiled,
             SourceUrl = meta.SourceUrl,
+            MetadataSources = MetadataJson.Serialize(resolved.Sources),
+            MetadataReview = MetadataJson.Serialize(review),
             CreatedAt = now,
             Versions =
             [
@@ -74,8 +86,8 @@ public sealed class DocumentService(
                     ContentType = UploadValidator.MarkdownContentType,
                     IsCurrent = true,
                     UploadedAt = now,
-                    Status = DocumentVersionStatus.Pending,
-                    Jobs = [new IngestionJob { Id = jobId, Status = IngestionJobStatus.Pending, CreatedAt = now }],
+                    Status = needsReview ? DocumentVersionStatus.NeedsReview : DocumentVersionStatus.Pending,
+                    Jobs = needsReview ? [] : [new IngestionJob { Id = jobId, Status = IngestionJobStatus.Pending, CreatedAt = now }],
                 },
             ],
         });
@@ -93,7 +105,8 @@ public sealed class DocumentService(
         {
             File.Delete(fullPath);
             db.ChangeTracker.Clear();
-            var raced = await FindDuplicateAsync(request.OrganizationId, sha256, ct);
+            var raced = await FindDuplicateAsync(request.OrganizationId, sha256, ct)
+                ?? (accession is null ? null : await FindDuplicateByAccessionAsync(request.OrganizationId, accession, ct));
             if (raced is not null) return raced;
             throw;
         }
@@ -103,7 +116,181 @@ public sealed class DocumentService(
             throw;
         }
 
-        return new UploadOutcome.Accepted(documentId, versionId, jobId);
+        return needsReview
+            ? new UploadOutcome.NeedsReview(documentId, versionId, resolved.Issues)
+            : new UploadOutcome.Accepted(documentId, versionId, jobId, resolved.Issues);
+    }
+
+    public async Task<ConfirmOutcome> ConfirmMetadataAsync(
+        Guid organizationId, Guid documentId, ConfirmMetadataRequest request, CancellationToken ct)
+    {
+        var document = await db.Documents.Include(d => d.Versions)
+            .FirstOrDefaultAsync(d => d.Id == documentId && d.OrganizationId == organizationId, ct);
+        if (document is null) return new ConfirmOutcome.NotFound();
+
+        var version = document.Versions.FirstOrDefault(v => v.IsCurrent);
+        if (version is null || version.Status != DocumentVersionStatus.NeedsReview) return new ConfirmOutcome.NotInReview();
+
+        var typed = UploadValidator.ValidateMetadata(new UploadMetadata(
+            request.Ticker, request.CompanyName, null, request.FilingType, request.FiscalYear, request.PeriodEnd, null, request.FilingDate));
+        if (!typed.IsValid) return new ConfirmOutcome.Invalid(typed.Errors);
+
+        var review = MetadataJson.Deserialize<MetadataReviewData>(document.MetadataReview);
+        var known = await LoadKnownCompaniesAsync(ct);
+        var filingType = typed.Value!.FilingType ?? document.FilingType;
+        var filingDate = typed.Value.FilingDate ?? document.FilingDate;
+        var periodEnd = typed.Value.PeriodEnd ?? document.PeriodEnd;
+
+        var ticker = typed.Value.Ticker ?? review?.ProposedTicker
+            ?? known.FirstOrDefault(c => c.Id == document.CompanyId)?.Ticker;
+        if (ticker is null)
+            return new ConfirmOutcome.Invalid(new Dictionary<string, string[]> { ["ticker"] = ["A ticker is required to confirm this document."] });
+
+        var existing = MetadataResolver.FindByTicker(known, ticker, filingDate);
+        Company company;
+        if (existing is not null)
+        {
+            company = await db.Companies.Include(c => c.Identifiers).SingleAsync(c => c.Id == existing.Id, ct);
+        }
+        else
+        {
+            var name = typed.Value.CompanyName ?? review?.ProposedCompanyName ?? document.CompanyNameAsFiled;
+            if (name is null)
+                return new ConfirmOutcome.Invalid(new Dictionary<string, string[]>
+                {
+                    ["companyName"] = [$"{ticker} is not a known company; enter the company name to add it."],
+                });
+            company = new Company { Id = Guid.NewGuid(), Name = name, Ticker = ticker };
+            db.Companies.Add(company);
+        }
+
+        var aliases = new List<AliasToRecord>();
+        if (document.TickerAsFiled is { } filedTicker
+            && !string.Equals(filedTicker, company.Ticker, StringComparison.OrdinalIgnoreCase))
+        {
+            var owner = MetadataResolver.FindByTicker(known, filedTicker, filingDate);
+            if (owner is null || owner.Id == company.Id) aliases.Add(new(CompanyIdentifierKind.Ticker, filedTicker));
+        }
+
+        if (document.CompanyNameAsFiled is { } filedName)
+            aliases.Add(new(CompanyIdentifierKind.Name, filedName));
+        AddAliases(company, aliases, "confirmed");
+
+        var text = await ReadStoredTextAsync(version, ct);
+        var sources = MetadataJson.Deserialize<Dictionary<string, string>>(document.MetadataSources) ?? [];
+        if (typed.Value.PeriodEnd is not null) sources["periodEnd"] = MetadataSource.Confirmed;
+        var knownCompany = known.FirstOrDefault(c => c.Id == company.Id);
+        var fiscal = MetadataResolver.ResolveFiscal(
+            new ValidatedMetadata(null, null, null, null, request.FiscalYear, null, null),
+            CoverPageParser.Parse(text), knownCompany, filingType, periodEnd, sources, []);
+
+        foreach (var field in (review?.Issues ?? []).Where(i => i.Severity == IssueSeverity.Blocking).Select(i => i.Field))
+            sources[field] = MetadataSource.Confirmed;
+        if (typed.Value.Ticker is not null) sources["ticker"] = MetadataSource.Confirmed;
+        if (typed.Value.FilingType is not null) sources["filingType"] = MetadataSource.Confirmed;
+        if (typed.Value.FilingDate is not null) sources["filingDate"] = MetadataSource.Confirmed;
+        if (typed.Value.CompanyName is not null) sources["companyName"] = MetadataSource.Confirmed;
+        if (request.FiscalYear is not null) sources["fiscalYear"] = MetadataSource.Confirmed;
+
+        LearnFiscalYearEnd(company, filingType, fiscal.Fye);
+
+        var now = clock.GetUtcNow();
+        var jobId = Guid.NewGuid();
+        document.CompanyId = company.Id;
+        document.FilingType = filingType;
+        document.FilingDate = filingDate;
+        document.PeriodEnd = periodEnd;
+        document.FiscalYear = fiscal.Year;
+        document.FiscalQuarter = fiscal.Quarter;
+        document.MetadataSources = MetadataJson.Serialize(sources);
+        document.MetadataConfirmedAt = now;
+        version.Status = DocumentVersionStatus.Pending;
+        db.IngestionJobs.Add(new IngestionJob
+        {
+            Id = jobId, DocumentVersionId = version.Id, Status = IngestionJobStatus.Pending, CreatedAt = now,
+        });
+
+        await db.SaveChangesAsync(ct);
+        return new ConfirmOutcome.Confirmed(documentId, version.Id, jobId);
+    }
+
+    private async Task<List<KnownCompany>> LoadKnownCompaniesAsync(CancellationToken ct)
+    {
+        var companies = await db.Companies.AsNoTracking().Include(c => c.Identifiers).ToListAsync(ct);
+        return companies.Select(c => new KnownCompany(
+            c.Id,
+            c.Name,
+            c.Ticker,
+            c.FiscalYearEndMonth is { } month && c.FiscalYearEndDay is { } day ? new FiscalYearEnd(month, day) : null,
+            c.Identifiers.Select(i => new KnownIdentifier(i.Kind, i.Value, i.ValidFrom, i.ValidTo)).ToList())).ToList();
+    }
+
+    /// <summary>Loads or creates the resolved company, records aliases and learns the fiscal year end from annual reports.</summary>
+    private async Task<Guid> ApplyCompanyAsync(ResolvedMetadata resolved, CancellationToken ct)
+    {
+        Company company;
+        if (resolved.Company is { } known)
+        {
+            company = await db.Companies.Include(c => c.Identifiers).SingleAsync(c => c.Id == known.Id, ct);
+        }
+        else
+        {
+            company = new Company { Id = Guid.NewGuid(), Name = resolved.CompanyName!, Ticker = resolved.Ticker! };
+            db.Companies.Add(company);
+        }
+
+        AddAliases(company, resolved.Aliases, "auto");
+        LearnFiscalYearEnd(company, resolved.FilingType, resolved.FiscalYearEnd);
+        return company.Id;
+    }
+
+    private void AddAliases(Company company, IEnumerable<AliasToRecord> aliases, string source)
+    {
+        foreach (var alias in aliases)
+        {
+            var known = alias.Kind == CompanyIdentifierKind.Ticker
+                ? string.Equals(alias.Value, company.Ticker, StringComparison.OrdinalIgnoreCase)
+                    || company.Identifiers.Any(i => i.Kind == alias.Kind && string.Equals(i.Value, alias.Value, StringComparison.OrdinalIgnoreCase))
+                : CompanyNames.AreSame(alias.Value, company.Name)
+                    || company.Identifiers.Any(i => i.Kind == alias.Kind && CompanyNames.AreSame(i.Value, alias.Value));
+            if (known) continue;
+
+            // Added through the set: a client-generated key on an entity reached via a tracked parent would be treated as an update.
+            db.CompanyIdentifiers.Add(new CompanyIdentifier
+            {
+                Id = Guid.NewGuid(), CompanyId = company.Id, Kind = alias.Kind, Value = alias.Value, Source = source,
+            });
+        }
+    }
+
+    private static void LearnFiscalYearEnd(Company company, FilingType type, FiscalYearEnd? fiscalYearEnd)
+    {
+        if (!FiscalCalendar.IsAnnual(type) || fiscalYearEnd is not { } fye || company.FiscalYearEndMonth is not null) return;
+        company.FiscalYearEndMonth = fye.Month;
+        company.FiscalYearEndDay = fye.Day;
+    }
+
+    private async Task<string> ReadStoredTextAsync(DocumentVersion version, CancellationToken ct)
+    {
+        var path = ResolvePath(version.StoragePath);
+        return File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : "";
+    }
+
+    private async Task<UploadOutcome.Duplicate?> FindDuplicateByAccessionAsync(Guid organizationId, string accession, CancellationToken ct)
+    {
+        var existing = await db.Documents.AsNoTracking()
+            .Where(d => d.OrganizationId == organizationId && d.AccessionNumber == accession)
+            .Select(d => new
+            {
+                DocumentId = d.Id,
+                Version = d.Versions.Where(v => v.IsCurrent).Select(v => new
+                {
+                    v.Id,
+                    JobId = v.Jobs.OrderByDescending(j => j.CreatedAt).Select(j => (Guid?)j.Id).FirstOrDefault(),
+                }).FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct);
+        return existing?.Version is null ? null : new UploadOutcome.Duplicate(existing.DocumentId, existing.Version.Id, existing.Version.JobId);
     }
 
     private async Task<UploadOutcome.Duplicate?> FindDuplicateAsync(Guid organizationId, string sha256, CancellationToken ct)
@@ -137,7 +324,7 @@ public sealed class DocumentService(
         if (!string.IsNullOrWhiteSpace(query.FilingType) && UploadValidator.TryParseFilingType(query.FilingType, out var filingType))
             documents = documents.Where(d => d.FilingType == filingType);
 
-        if (!string.IsNullOrWhiteSpace(query.Status) && Enum.TryParse<DocumentVersionStatus>(query.Status, true, out var status))
+        if (!string.IsNullOrWhiteSpace(query.Status) && StatusNames.TryParse(query.Status, out var status))
             documents = documents.Where(d => d.Versions.Any(v => v.IsCurrent && v.Status == status));
 
         var total = await documents.CountAsync(ct);
@@ -255,16 +442,28 @@ public sealed class DocumentService(
     private static DocumentSummary ToSummary(Document d, Dictionary<Guid, int> counts)
     {
         var current = d.Versions.FirstOrDefault(v => v.IsCurrent);
+        var review = MetadataJson.Deserialize<MetadataReviewData>(d.MetadataReview);
         return new DocumentSummary(
             d.Id,
             d.Title,
-            d.Company!.Ticker,
-            d.Company.Name,
+            d.Company?.Ticker,
+            d.Company?.Name,
             UploadValidator.FilingTypeToString(d.FilingType),
             d.FiscalYear,
+            d.FiscalQuarter,
+            d.FilingDate,
             d.PeriodEnd,
+            d.AccessionNumber,
+            d.TickerAsFiled,
+            d.CompanyNameAsFiled,
             d.SourceUrl,
             d.CreatedAt,
+            new DocumentMetadataView(
+                MetadataJson.Deserialize<Dictionary<string, string>>(d.MetadataSources) ?? [],
+                review?.Issues ?? [],
+                review?.ProposedTicker,
+                review?.ProposedCompanyName,
+                d.MetadataConfirmedAt),
             current is null ? null : ToVersion(current, counts));
     }
 

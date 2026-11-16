@@ -7,6 +7,11 @@ if (-not $env:ConnectionStrings__Postgres) {
     throw "ConnectionStrings__Postgres is not set. Copy .env.example to .env and edit it."
 }
 
+$nodeVersion = [version]((node --version) -replace '^v', '')
+if ($nodeVersion -lt [version]'20.19') {
+    throw "Node.js $nodeVersion is too old; Vite 8 needs 20.19+ or 22. Run 'nvm use 22.20.0' (or install Node 22) and retry."
+}
+
 $api = Start-Process dotnet -ArgumentList 'run', '--project', "$root\backend\FinancialRag.Api", '--launch-profile', 'http' -PassThru -NoNewWindow
 $worker = Start-Process dotnet -ArgumentList 'run', '--project', "$root\backend\FinancialRag.Worker" -PassThru -NoNewWindow
 try {

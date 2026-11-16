@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DocumentSummary } from '../documents'
+import type { DocumentSummary, MetadataIssue } from '../documents'
 import { DocumentsPage } from './DocumentsPage'
 
 const emptyList = { items: [], page: 1, pageSize: 100, totalCount: 0 }
@@ -11,7 +11,7 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-function doc(overrides: Partial<DocumentSummary['currentVersion'] & object>): DocumentSummary {
+function doc(overrides: Partial<DocumentSummary['currentVersion'] & object>, extra: Partial<DocumentSummary> = {}): DocumentSummary {
   return {
     documentId: 'd1',
     title: 'Aurora notes',
@@ -19,9 +19,15 @@ function doc(overrides: Partial<DocumentSummary['currentVersion'] & object>): Do
     companyName: 'Circle',
     filingType: '10-K',
     fiscalYear: 2025,
-    periodEnd: null,
+    fiscalQuarter: null,
+    filingDate: '2026-02-20',
+    periodEnd: '2025-12-31',
+    accessionNumber: null,
+    tickerAsFiled: null,
+    companyNameAsFiled: null,
     sourceUrl: null,
     createdAt: '2026-01-01T00:00:00Z',
+    metadata: { sources: {}, issues: [], proposedTicker: null, proposedCompanyName: null, confirmedAt: null },
     currentVersion: {
       versionId: 'v1',
       versionNumber: 1,
@@ -32,6 +38,7 @@ function doc(overrides: Partial<DocumentSummary['currentVersion'] & object>): Do
       latestJob: null,
       ...overrides,
     },
+    ...extra,
   }
 }
 
@@ -83,7 +90,7 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/ingestion-jobs/j1/retry', { method: 'POST' }))
   })
 
-  it('rejects non-Markdown files and missing ticker without calling the API', async () => {
+  it('rejects non-Markdown files without calling the API', async () => {
     const fetchMock = vi.fn().mockResolvedValue(json(emptyList))
     vi.stubGlobal('fetch', fetchMock)
     renderPage()
@@ -95,8 +102,76 @@ describe('DocumentsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Upload and index' }))
 
     expect(await screen.findByText('Only .md or .markdown files are supported.')).toBeInTheDocument()
-    expect(screen.getByText('Ticker is required.')).toBeInTheDocument()
     expect(fetchMock.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true)
+  })
+
+  it('uploads an EDGAR-named file with no metadata typed and lets the server detect it', async () => {
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(init?.method === 'POST' ? json({ documentId: 'd', versionId: 'v', jobId: 'j' }, 202) : json(emptyList)))
+    vi.stubGlobal('fetch', fetchMock)
+    renderPage()
+    await screen.findByText(/No documents yet/)
+
+    await userEvent.upload(
+      screen.getByLabelText(/Markdown file/),
+      new File(['# Hi'], '20261105-10-Q-IREN Ltd-0001878848-26-000066.md', { type: 'text/markdown' }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Upload and index' }))
+
+    expect(await screen.findByText('Uploaded. Indexing has started.')).toBeInTheDocument()
+    const body = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1].body as FormData
+    expect(body.has('ticker')).toBe(false)
+    expect(body.has('filingType')).toBe(false)
+  })
+
+  it('explains a document that is waiting for review and does not claim indexing started', async () => {
+    const issue: MetadataIssue = { field: 'ticker', code: 'ticker_mismatch', severity: 'blocking', message: 'You entered CRCL but the cover page lists IREN.' }
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === 'POST'
+          ? json({ documentId: 'd', versionId: 'v', jobId: null, needsReview: true, issues: [issue] }, 202)
+          : json(emptyList),
+      ))
+    vi.stubGlobal('fetch', fetchMock)
+    renderPage()
+    await screen.findByText(/No documents yet/)
+
+    await userEvent.upload(screen.getByLabelText(/Markdown file/), new File(['# Hi'], 'notes.md'))
+    await userEvent.type(screen.getByLabelText(/^Ticker/), 'CRCL')
+    await userEvent.click(screen.getByRole('button', { name: 'Upload and index' }))
+
+    expect(await screen.findByText(/not indexed/)).toBeInTheDocument()
+    expect(screen.getByText(/the cover page lists IREN/)).toBeInTheDocument()
+    expect(screen.queryByText('Uploaded. Indexing has started.')).not.toBeInTheDocument()
+  })
+
+  it('confirms a document in review with the corrected ticker', async () => {
+    const issue: MetadataIssue = { field: 'ticker', code: 'ticker_mismatch', severity: 'blocking', message: 'You entered CRCL but the cover page lists IREN.' }
+    const waiting = doc(
+      { status: 'needs_review', chunkCount: 0 },
+      {
+        ticker: null,
+        companyName: null,
+        tickerAsFiled: 'IREN',
+        metadata: { sources: {}, issues: [issue], proposedTicker: 'CRCL', proposedCompanyName: null, confirmedAt: null },
+      },
+    )
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(init?.method === 'POST' ? json({ documentId: 'd1', versionId: 'v1', jobId: 'j' }, 202) : json({ ...emptyList, items: [waiting], totalCount: 1 })))
+    vi.stubGlobal('fetch', fetchMock)
+    renderPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Review' }))
+    const panel = within(screen.getByRole('form', { name: /Review Aurora notes/ }))
+    const ticker = panel.getByLabelText(/^Ticker/)
+    expect(ticker).toHaveValue('CRCL')
+    await userEvent.clear(ticker)
+    await userEvent.type(ticker, 'IREN')
+    await userEvent.click(panel.getByRole('button', { name: 'Confirm and index' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/documents/d1/confirm-metadata', expect.objectContaining({ method: 'POST' })))
+    const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/confirm-metadata'))!
+    expect(JSON.parse(call[1].body as string)).toMatchObject({ ticker: 'IREN', filingType: '10-K', filingDate: '2026-02-20' })
   })
 
   it('uploads a Markdown file with its metadata and confirms', async () => {

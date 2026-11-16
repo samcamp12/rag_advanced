@@ -12,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Company> Companies => Set<Company>();
+    public DbSet<CompanyIdentifier> CompanyIdentifiers => Set<CompanyIdentifier>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentVersion> DocumentVersions => Set<DocumentVersion>();
     public DbSet<IngestionJob> IngestionJobs => Set<IngestionJob>();
@@ -23,7 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         v => UploadValidator.ParseFilingType(v));
 
     private static ValueConverter<TEnum, string> LowerEnumConverter<TEnum>() where TEnum : struct, Enum =>
-        new(v => v.ToString().ToLowerInvariant(), v => Enum.Parse<TEnum>(v, true));
+        new(v => StatusNames.ToSnake(v.ToString()), v => Enum.Parse<TEnum>(v.Replace("_", ""), true));
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -36,9 +37,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Title).HasMaxLength(300);
             e.Property(x => x.FilingType).HasConversion(FilingTypeConverter).HasMaxLength(8);
             e.Property(x => x.SourceUrl).HasMaxLength(2000);
+            e.Property(x => x.AccessionNumber).HasMaxLength(20);
+            e.Property(x => x.TickerAsFiled).HasMaxLength(16);
+            e.Property(x => x.CompanyNameAsFiled).HasMaxLength(200);
+            e.Property(x => x.MetadataSources).HasColumnType("jsonb");
+            e.Property(x => x.MetadataReview).HasColumnType("jsonb");
             e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.OrganizationId, x.CompanyId });
+            e.HasIndex(x => new { x.CompanyId, x.PeriodEnd });
+            e.HasIndex(x => new { x.CompanyId, x.FilingDate });
+            // PostgreSQL treats NULLs as distinct, so documents without an accession number do not collide.
+            e.HasIndex(x => new { x.OrganizationId, x.AccessionNumber }).IsUnique();
         });
 
         modelBuilder.Entity<DocumentVersion>(e =>
@@ -84,13 +94,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.ToTable("document_chunks");
             e.HasKey(x => x.Id);
             e.Property(x => x.SectionPath).HasMaxLength(1000);
+            e.Property(x => x.ContextHeader).HasMaxLength(2000);
             e.Property(x => x.Embedding).HasColumnType($"vector({DocumentChunk.EmbeddingDimensions})");
             e.HasOne<DocumentVersion>().WithMany().HasForeignKey(x => x.DocumentVersionId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<IndexProfile>().WithMany().HasForeignKey(x => x.IndexProfileId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.DocumentVersionId, x.IndexProfileId, x.ChunkNumber }).IsUnique();
             e.Property<NpgsqlTsVector>("SearchVector")
                 .HasColumnName("search_vector")
-                .HasComputedColumnSql("to_tsvector('english'::regconfig, text)", stored: true);
+                .HasComputedColumnSql("to_tsvector('english'::regconfig, coalesce(context_header, '') || ' ' || text)", stored: true);
             e.HasIndex("SearchVector").HasMethod("GIN");
         });
 
@@ -115,11 +126,41 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Ticker).HasMaxLength(16);
             e.Property(x => x.Cik).HasMaxLength(10);
             e.HasIndex(x => x.Ticker).IsUnique();
+            e.HasMany(x => x.Identifiers).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
             e.HasData(
                 Seed("00000000-0000-0000-0000-0000000000c1", "Circle Internet Group", "CRCL"),
                 Seed("00000000-0000-0000-0000-0000000000c2", "Nebius Group", "NBIS"),
                 Seed("00000000-0000-0000-0000-0000000000c3", "IREN Limited", "IREN"),
                 Seed("00000000-0000-0000-0000-0000000000c4", "Bloom Energy", "BE"));
+        });
+
+        modelBuilder.Entity<CompanyIdentifier>(e =>
+        {
+            e.ToTable("company_identifiers");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasConversion(LowerEnumConverter<CompanyIdentifierKind>()).HasMaxLength(16);
+            e.Property(x => x.Value).HasMaxLength(200);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.HasIndex(x => new { x.CompanyId, x.Kind, x.Value }).IsUnique();
+            e.HasIndex(x => new { x.Kind, x.Value });
+            // Nebius Group N.V. filed as Yandex N.V. (ticker YNDX) before it was renamed.
+            e.HasData(
+                new CompanyIdentifier
+                {
+                    Id = new Guid("00000000-0000-0000-0000-0000000000d1"),
+                    CompanyId = new Guid("00000000-0000-0000-0000-0000000000c2"),
+                    Kind = CompanyIdentifierKind.Ticker,
+                    Value = "YNDX",
+                    Source = "seed",
+                },
+                new CompanyIdentifier
+                {
+                    Id = new Guid("00000000-0000-0000-0000-0000000000d2"),
+                    CompanyId = new Guid("00000000-0000-0000-0000-0000000000c2"),
+                    Kind = CompanyIdentifierKind.Name,
+                    Value = "Yandex N.V.",
+                    Source = "seed",
+                });
         });
     }
 

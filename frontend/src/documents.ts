@@ -1,5 +1,21 @@
 export type JobStatus = 'pending' | 'running' | 'completed' | 'failed'
-export type VersionStatus = 'pending' | 'indexing' | 'ready' | 'failed'
+export type VersionStatus = 'needs_review' | 'pending' | 'indexing' | 'ready' | 'failed'
+export type IssueSeverity = 'info' | 'warning' | 'blocking'
+
+export interface MetadataIssue {
+  field: string
+  code: string
+  severity: IssueSeverity
+  message: string
+}
+
+export interface DocumentMetadata {
+  sources: Record<string, string>
+  issues: MetadataIssue[]
+  proposedTicker: string | null
+  proposedCompanyName: string | null
+  confirmedAt: string | null
+}
 
 export interface JobView {
   jobId: string
@@ -26,13 +42,19 @@ export interface VersionView {
 export interface DocumentSummary {
   documentId: string
   title: string
-  ticker: string
-  companyName: string
+  ticker: string | null
+  companyName: string | null
   filingType: string
   fiscalYear: number | null
+  fiscalQuarter: number | null
+  filingDate: string | null
   periodEnd: string | null
+  accessionNumber: string | null
+  tickerAsFiled: string | null
+  companyNameAsFiled: string | null
   sourceUrl: string | null
   createdAt: string
+  metadata: DocumentMetadata
   currentVersion: VersionView | null
 }
 
@@ -46,19 +68,31 @@ export interface PagedResult<T> {
 export interface UploadResponse {
   documentId: string
   versionId: string
-  jobId: string
+  jobId: string | null
   duplicate?: boolean
+  needsReview?: boolean
+  issues?: MetadataIssue[]
 }
 
 export interface UploadFields {
   file: File
-  ticker: string
+  ticker?: string
   companyName?: string
   title?: string
   filingType?: string
   fiscalYear?: string
+  filingDate?: string
   periodEnd?: string
   sourceUrl?: string
+}
+
+export interface ConfirmFields {
+  ticker?: string
+  companyName?: string
+  filingType?: string
+  filingDate?: string
+  periodEnd?: string
+  fiscalYear?: string
 }
 
 /** Field-level messages keyed by API field name; `_` holds errors not tied to a field. */
@@ -84,7 +118,7 @@ async function toApiError(response: Response): Promise<ApiError> {
 export async function uploadDocument(fields: UploadFields): Promise<UploadResponse> {
   const form = new FormData()
   form.append('file', fields.file)
-  for (const key of ['ticker', 'companyName', 'title', 'filingType', 'fiscalYear', 'periodEnd', 'sourceUrl'] as const) {
+  for (const key of ['ticker', 'companyName', 'title', 'filingType', 'fiscalYear', 'filingDate', 'periodEnd', 'sourceUrl'] as const) {
     const value = fields[key]?.trim()
     if (value) form.append(key, value)
   }
@@ -103,6 +137,28 @@ export async function listDocuments(signal?: AbortSignal): Promise<PagedResult<D
   const response = await fetch('/api/documents?pageSize=100', { signal })
   if (!response.ok) throw await toApiError(response)
   return (await response.json()) as PagedResult<DocumentSummary>
+}
+
+export async function confirmMetadata(documentId: string, fields: ConfirmFields): Promise<void> {
+  const body: Record<string, string | number> = {}
+  for (const key of ['ticker', 'companyName', 'filingType', 'filingDate', 'periodEnd'] as const) {
+    const value = fields[key]?.trim()
+    if (value) body[key] = value
+  }
+  const year = fields.fiscalYear?.trim()
+  if (year) body.fiscalYear = Number(year)
+
+  let response: Response
+  try {
+    response = await fetch(`/api/documents/${documentId}/confirm-metadata`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError('API unreachable. Start the backend (see README).')
+  }
+  if (!response.ok) throw await toApiError(response)
 }
 
 export async function retryJob(jobId: string): Promise<void> {

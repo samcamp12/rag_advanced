@@ -32,6 +32,15 @@ public class DocumentEndpointTests
         public Task<PagedResult<ChunkView>?> ListChunksAsync(Guid organizationId, Guid documentId, Guid? versionId, int page, int pageSize, CancellationToken ct) => Task.FromResult<PagedResult<ChunkView>?>(null);
         public Task<JobView?> GetJobAsync(Guid organizationId, Guid jobId, CancellationToken ct) => Task.FromResult<JobView?>(null);
         public Task<JobView?> RetryJobAsync(Guid organizationId, Guid jobId, CancellationToken ct) => Task.FromResult<JobView?>(null);
+
+        public ConfirmOutcome ConfirmResult { get; set; } = new ConfirmOutcome.NotFound();
+        public ConfirmMetadataRequest? LastConfirm { get; private set; }
+
+        public Task<ConfirmOutcome> ConfirmMetadataAsync(Guid organizationId, Guid documentId, ConfirmMetadataRequest request, CancellationToken ct)
+        {
+            LastConfirm = request;
+            return Task.FromResult(ConfirmResult);
+        }
     }
 
     private static WebApplicationFactory<Program> Factory(FakeService service) =>
@@ -71,6 +80,47 @@ public class DocumentEndpointTests
         Assert.Equal("# Q2", Encoding.UTF8.GetString(service.Last.Content));
         Assert.Equal(2025, service.Last.Metadata.FiscalYear);
         Assert.Equal(new DateOnly(2025, 6, 30), service.Last.Metadata.PeriodEnd);
+    }
+
+    [Fact]
+    public async Task Upload_waiting_for_review_returns_202_with_issues_and_no_job()
+    {
+        var issue = new MetadataIssue("ticker", "ticker_mismatch", IssueSeverity.Blocking, "You entered CRCL but the cover lists IREN.");
+        var review = new UploadOutcome.NeedsReview(Guid.NewGuid(), Guid.NewGuid(), [issue]);
+        using var factory = Factory(new FakeService(review));
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsync("/api/documents", Form("a.md", "# x", ("ticker", "CRCL"), ("filingDate", "2026-11-05")));
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(body.GetProperty("needsReview").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("jobId").ValueKind);
+        Assert.Equal("blocking", body.GetProperty("issues")[0].GetProperty("severity").GetString());
+    }
+
+    [Fact]
+    public async Task Confirm_metadata_maps_each_outcome_to_a_status_code()
+    {
+        var service = new FakeService(new UploadOutcome.Accepted(Guid.Empty, Guid.Empty, Guid.Empty));
+        using var factory = Factory(service);
+        using var client = factory.CreateClient();
+        var url = $"/api/documents/{Guid.NewGuid()}/confirm-metadata";
+        var body = JsonContent.Create(new { ticker = "NBIS", filingDate = "2024-04-26" });
+
+        service.ConfirmResult = new ConfirmOutcome.Confirmed(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync(url, body)).StatusCode);
+        Assert.Equal("NBIS", service.LastConfirm!.Ticker);
+        Assert.Equal(new DateOnly(2024, 4, 26), service.LastConfirm.FilingDate);
+
+        service.ConfirmResult = new ConfirmOutcome.NotInReview();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync(url, JsonContent.Create(new { }))).StatusCode);
+
+        service.ConfirmResult = new ConfirmOutcome.Invalid(new Dictionary<string, string[]> { ["ticker"] = ["required"] });
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync(url, JsonContent.Create(new { }))).StatusCode);
+
+        service.ConfirmResult = new ConfirmOutcome.NotFound();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(url, JsonContent.Create(new { }))).StatusCode);
     }
 
     [Fact]

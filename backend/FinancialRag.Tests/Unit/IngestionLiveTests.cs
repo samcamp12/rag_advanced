@@ -46,6 +46,19 @@ public class IngestionLiveTests : IDisposable
         AppDbContext.DevelopmentOrganizationId, "aurora.md", System.Text.Encoding.UTF8.GetBytes(markdown),
         new UploadMetadata("CRCL", null, "Aurora", "10-K", 2027, null, null));
 
+    private static UploadDocumentRequest Edgar(string filename, string markdown, string? ticker = null) => new(
+        AppDbContext.DevelopmentOrganizationId, filename, System.Text.Encoding.UTF8.GetBytes(markdown),
+        new UploadMetadata(ticker, null, null, null, null, null, null));
+
+    /// <summary>An IREN-style 10-Q (June fiscal year) with a unique accession number and unique text.</summary>
+    private static (string Filename, string Markdown) IrenFiling(int sequence) => (
+        $"20261105-10-Q-IREN Ltd-0001878848-26-{sequence}.md",
+        "### FORM 10-Q\n\n### For the quarterly period ended September 30, 2026\n\n### IREN Limited\n\n"
+        + "### (Exact name of registrant as specified in its charter)\n\n"
+        + "| Title of each class | Trading Symbol(s) | Name of each exchange |\n| --- | --- | --- |\n"
+        + "| Ordinary shares | IREN | Nasdaq |\n\n"
+        + $"Statements for the year ended June 30, 2026 and the year ended June 30, 2025.\n\n## Revenue\n\nRevenue was $1,234 million ({Guid.NewGuid()}).");
+
     [LiveFact]
     public async Task Upload_dedupes_indexes_and_exposes_chunks()
     {
@@ -70,6 +83,108 @@ public class IngestionLiveTests : IDisposable
         var file = await service.OpenFileAsync(AppDbContext.DevelopmentOrganizationId, accepted.DocumentId, null, default);
         using var reader = new StreamReader(file!.Content);
         Assert.Equal(markdown, await reader.ReadToEndAsync());
+    }
+
+    [LiveFact]
+    public async Task Edgar_named_file_has_its_ticker_period_and_fiscal_quarter_detected_and_indexed_with_a_time_header()
+    {
+        var service = Service();
+        var (filename, markdown) = IrenFiling(Random.Shared.Next(100_000, 999_999));
+
+        var accepted = Assert.IsType<UploadOutcome.Accepted>(await service.UploadAsync(Edgar(filename, markdown), default));
+
+        var detail = await service.GetAsync(AppDbContext.DevelopmentOrganizationId, accepted.DocumentId, default);
+        var summary = detail!.Summary;
+        Assert.Equal("IREN", summary.Ticker);
+        Assert.Equal("10-Q", summary.FilingType);
+        Assert.Equal(new DateOnly(2026, 11, 5), summary.FilingDate);
+        Assert.Equal(new DateOnly(2026, 9, 30), summary.PeriodEnd);
+        Assert.Equal((2027, 1), (summary.FiscalYear, summary.FiscalQuarter));
+
+        var processor = Processor(new FakeEmbedder());
+        while (await processor.ProcessNextAsync("test", default)) { }
+
+        var header = await _db.DocumentChunks.Where(c => c.DocumentVersionId == accepted.VersionId)
+            .Select(c => c.ContextHeader).FirstAsync();
+        Assert.StartsWith("IREN Limited (IREN) | 10-Q | Quarter ended 2026-09-30 (Q1 FY2027) | Filed 2026-11-05", header);
+
+        // Same accession number, different bytes: still the same filing.
+        var again = await service.UploadAsync(Edgar(filename, markdown + "\n\nA late edit."), default);
+        Assert.IsType<UploadOutcome.Duplicate>(again);
+    }
+
+    [LiveFact]
+    public async Task Conflicting_ticker_is_not_indexed_until_the_user_confirms()
+    {
+        var service = Service();
+        var (filename, markdown) = IrenFiling(Random.Shared.Next(100_000, 999_999));
+
+        var review = Assert.IsType<UploadOutcome.NeedsReview>(await service.UploadAsync(Edgar(filename, markdown, ticker: "CRCL"), default));
+        Assert.Contains(review.Issues, i => i.Code == "ticker_mismatch" && i.Severity == IssueSeverity.Blocking);
+
+        var processor = Processor(new FakeEmbedder());
+        while (await processor.ProcessNextAsync("test", default)) { }
+        Assert.Equal(0, await _db.IngestionJobs.CountAsync(j => j.DocumentVersionId == review.VersionId));
+        Assert.Equal(0, await _db.DocumentChunks.CountAsync(c => c.DocumentVersionId == review.VersionId));
+        var waiting = await service.GetAsync(AppDbContext.DevelopmentOrganizationId, review.DocumentId, default);
+        Assert.Equal("needs_review", waiting!.Versions.Single().Status);
+        Assert.Equal("IREN", waiting.Summary.TickerAsFiled);
+
+        var confirmed = await service.ConfirmMetadataAsync(
+            AppDbContext.DevelopmentOrganizationId, review.DocumentId, new ConfirmMetadataRequest("IREN", null, null, null, null, null), default);
+        Assert.IsType<ConfirmOutcome.Confirmed>(confirmed);
+
+        while (await processor.ProcessNextAsync("test", default)) { }
+        var done = await service.GetAsync(AppDbContext.DevelopmentOrganizationId, review.DocumentId, default);
+        Assert.Equal("ready", done!.Versions.Single().Status);
+        Assert.Equal("IREN", done.Summary.Ticker);
+        Assert.Equal("user-confirmed", done.Summary.Metadata.Sources["ticker"]);
+
+        var again = await service.ConfirmMetadataAsync(
+            AppDbContext.DevelopmentOrganizationId, review.DocumentId, new ConfirmMetadataRequest("IREN", null, null, null, null, null), default);
+        Assert.IsType<ConfirmOutcome.NotInReview>(again);
+    }
+
+    [LiveFact]
+    public async Task Ticker_change_records_an_alias_and_the_learned_fiscal_year_end_labels_later_quarters()
+    {
+        var service = Service();
+        var tag = Random.Shared.Next(1000, 9999);
+        var (former, current, name) = ($"ZP{tag}", $"ZQ{tag}", $"Zorb {tag} Holdings");
+        var sequence = Random.Shared.Next(100_000, 999_990);
+
+        static string Cover(string name, string ticker, string form, string period) =>
+            $"### FORM {form}\n\n### For the {(form == "10-K" ? "fiscal year" : "quarterly period")} ended {period}\n\n### {name} Inc.\n\n"
+            + "### (Exact name of registrant as specified in its charter)\n\n"
+            + $"| Title of each class | Trading Symbol(s) | Name of each exchange |\n| --- | --- | --- |\n| Common stock | {ticker} | NYSE |\n\n"
+            + $"Unique text {Guid.NewGuid()}.";
+
+        try
+        {
+            var annual = Assert.IsType<UploadOutcome.Accepted>(await service.UploadAsync(
+                Edgar($"20250515-10-K-{name} Inc.-0001234567-25-{sequence}.md", Cover(name, former, "10-K", "March 31, 2025")), default));
+            var renamed = Assert.IsType<UploadOutcome.Accepted>(await service.UploadAsync(
+                Edgar($"20250815-10-Q-{name} Inc.-0001234567-25-{sequence + 1}.md", Cover(name, current, "10-Q", "June 30, 2025")), default));
+
+            Assert.Contains(renamed.Issues!, i => i.Code == "ticker_changed");
+            var company = await _db.Companies.Include(c => c.Identifiers).SingleAsync(c => c.Ticker == former);
+            Assert.Equal((3, 31), (company.FiscalYearEndMonth, company.FiscalYearEndDay));
+            Assert.Contains(company.Identifiers, i => i.Kind == CompanyIdentifierKind.Ticker && i.Value == current);
+
+            var quarter = (await service.GetAsync(AppDbContext.DevelopmentOrganizationId, renamed.DocumentId, default))!.Summary;
+            Assert.Equal((2026, 1), (quarter.FiscalYear, quarter.FiscalQuarter));
+            Assert.Equal("company-record", quarter.Metadata.Sources["fiscalYear"]);
+            Assert.Equal(former, quarter.Ticker);
+        }
+        finally
+        {
+            var company = await _db.Companies.FirstOrDefaultAsync(c => c.Ticker == former);
+            if (company is not null)
+            {
+                await _db.Documents.Where(d => d.CompanyId == company.Id).ExecuteDeleteAsync();
+                await _db.Companies.Where(c => c.Id == company.Id).ExecuteDeleteAsync();
+            }
+        }
     }
 
     [LiveFact]
