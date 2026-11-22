@@ -161,6 +161,36 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FinancialRag.Domain.Entities.Conversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id")
+                        .HasName("pk_conversations");
+
+                    b.HasIndex("OrganizationId", "CreatedAt")
+                        .HasDatabaseName("ix_conversations_organization_id_created_at");
+
+                    b.ToTable("conversations", (string)null);
+                });
+
             modelBuilder.Entity("FinancialRag.Domain.Entities.Document", b =>
                 {
                     b.Property<Guid>("Id")
@@ -398,6 +428,11 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_document_versions");
 
+                    b.HasIndex("DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_versions_document_id")
+                        .HasFilter("is_current = true");
+
                     b.HasIndex("DocumentId", "VersionNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_document_versions_document_id_version_number");
@@ -561,6 +596,42 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FinancialRag.Domain.Entities.RagRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("snapshot");
+
+                    b.HasKey("Id")
+                        .HasName("pk_rag_runs");
+
+                    b.HasIndex("ConversationId")
+                        .HasDatabaseName("ix_rag_runs_conversation_id");
+
+                    b.HasIndex("OrganizationId", "ConversationId", "CreatedAt")
+                        .HasDatabaseName("ix_rag_runs_organization_id_conversation_id_created_at");
+
+                    b.ToTable("rag_runs", (string)null);
+                });
+
             modelBuilder.Entity("FinancialRag.Domain.Entities.CompanyIdentifier", b =>
                 {
                     b.HasOne("FinancialRag.Domain.Entities.Company", null)
@@ -569,6 +640,16 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_company_identifiers_companies_company_id");
+                });
+
+            modelBuilder.Entity("FinancialRag.Domain.Entities.Conversation", b =>
+                {
+                    b.HasOne("FinancialRag.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_conversations_organizations_organization_id");
                 });
 
             modelBuilder.Entity("FinancialRag.Domain.Entities.Document", b =>
@@ -628,6 +709,23 @@ namespace FinancialRag.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_ingestion_jobs_document_versions_document_version_id");
 
                     b.Navigation("DocumentVersion");
+                });
+
+            modelBuilder.Entity("FinancialRag.Domain.Entities.RagRun", b =>
+                {
+                    b.HasOne("FinancialRag.Domain.Entities.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_rag_runs_conversations_conversation_id");
+
+                    b.HasOne("FinancialRag.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_rag_runs_organizations_organization_id");
                 });
 
             modelBuilder.Entity("FinancialRag.Domain.Entities.Company", b =>

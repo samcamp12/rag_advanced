@@ -8,6 +8,7 @@ public readonly record struct TokenSpan(int Start, int End);
 public interface ITextTokenizer
 {
     IReadOnlyList<TokenSpan> Tokenize(string text);
+    int CountTokens(string text) => Tokenize(text).Count;
 }
 
 public sealed record TextChunk(int Number, string? SectionPath, int? PageStart, int? PageEnd, string Text, int TokenCount);

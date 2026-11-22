@@ -10,7 +10,10 @@ public sealed record RetrievalRequest(
     Guid OrganizationId,
     string Query,
     IReadOnlyList<Guid>? DocumentIds,
-    int TopK);
+    int TopK,
+    string? Ticker = null,
+    int? FiscalYear = null,
+    DateOnly? FilingDate = null);
 
 public sealed record RetrievalHit(
     Guid ChunkId,
@@ -19,4 +22,12 @@ public sealed record RetrievalHit(
     int? PageEnd,
     string Text,
     int Rank,
-    double Score);
+    double Score,
+    Guid DocumentId = default,
+    Guid IndexProfileId = default,
+    string Title = "",
+    string Filename = "",
+    int VersionNumber = 1,
+    string? SectionPath = null,
+    string? ContextHeader = null,
+    string? SelectionReason = null);

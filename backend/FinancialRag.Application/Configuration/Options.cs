@@ -18,8 +18,10 @@ public sealed class OpenAiOptions
 
     public int EmbeddingDimensions { get; set; } = 1536;
 
-    /// <summary>Chosen from models actually available to the account; intentionally has no default.</summary>
-    public string? GenerationModel { get; set; }
+    public const string DefaultGenerationModel = "gpt-5.4-mini-2026-03-17";
+
+    /// <summary>Pinned for repeatability; an empty environment override uses the default.</summary>
+    public string? GenerationModel { get; set; } = DefaultGenerationModel;
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey);
 }

@@ -121,6 +121,69 @@ public sealed class DocumentService(
             : new UploadOutcome.Accepted(documentId, versionId, jobId, resolved.Issues);
     }
 
+    public async Task<UploadOutcome> ReplaceAsync(Guid documentId, UploadDocumentRequest request, CancellationToken ct)
+    {
+        var filename = UploadValidator.SanitizeFilename(request.Filename);
+        if (UploadValidator.ValidateMarkdownFile(filename, request.Content, ingestion.Value.MaxUploadBytes) is { } error)
+            return new UploadOutcome.Invalid(new Dictionary<string, string[]> { ["file"] = [error] });
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var document = await db.Documents.FromSqlInterpolated(
+                $"SELECT * FROM documents WHERE id = {documentId} AND organization_id = {request.OrganizationId} FOR UPDATE")
+            .SingleOrDefaultAsync(ct);
+        if (document is null) return new UploadOutcome.NotFound();
+        var versions = await db.DocumentVersions.Where(v => v.DocumentId == documentId).ToListAsync(ct);
+        if (document.CompanyId is null || versions.Any(v => v.Status is DocumentVersionStatus.Pending or DocumentVersionStatus.Indexing or DocumentVersionStatus.NeedsReview))
+            return new UploadOutcome.Conflict("Finish indexing or metadata review before replacing this document.");
+        var sha256 = Convert.ToHexString(SHA256.HashData(request.Content)).ToLowerInvariant();
+        var duplicate = await FindDuplicateAsync(request.OrganizationId, sha256, ct);
+        if (duplicate is not null)
+        {
+            if (duplicate.DocumentId == documentId && versions.Any(v => v.Id == duplicate.VersionId && v.IsCurrent)) return duplicate;
+            return new UploadOutcome.Conflict("This content already exists in another document or an older version. No new version was created.");
+        }
+        var company = await db.Companies.SingleAsync(c => c.Id == document.CompanyId, ct);
+        var metadata = new UploadMetadata(company.Ticker, company.Name, document.Title,
+            UploadValidator.FilingTypeToString(document.FilingType), document.FiscalYear, document.PeriodEnd, document.SourceUrl, document.FilingDate);
+        var resolved = MetadataResolver.Resolve(filename, Encoding.UTF8.GetString(request.Content).TrimStart('\uFEFF'),
+            UploadValidator.ValidateMetadata(metadata).Value!, await LoadKnownCompaniesAsync(ct));
+        var accession = FilenameMetadataParser.Parse(filename)?.AccessionNumber;
+        if (resolved.NeedsReview || (accession is not null && document.AccessionNumber is not null && accession != document.AccessionNumber))
+            return new UploadOutcome.Invalid(new Dictionary<string, string[]> { ["file"] =
+                ["A replacement must describe the same company and filing period. Upload a different filing as a separate document.",
+                    .. resolved.Issues.Where(i => i.Severity == IssueSeverity.Blocking).Select(i => i.Message)] });
+
+        var now = clock.GetUtcNow();
+        var versionId = Guid.NewGuid();
+        var jobId = Guid.NewGuid();
+        var relativePath = Path.Combine(request.OrganizationId.ToString("N"), versionId.ToString("N") + ".md");
+        var fullPath = ResolvePath(relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        try
+        {
+            await File.WriteAllBytesAsync(fullPath, request.Content, ct);
+            foreach (var version in versions) version.IsCurrent = false;
+            // Release the partial unique index before inserting the new current version, within the same transaction.
+            await db.SaveChangesAsync(ct);
+            db.DocumentVersions.Add(new DocumentVersion
+            {
+                Id = versionId, DocumentId = documentId, OrganizationId = request.OrganizationId,
+                VersionNumber = versions.Select(v => v.VersionNumber).DefaultIfEmpty(0).Max() + 1,
+                Sha256 = sha256, Filename = filename, StoragePath = relativePath, ContentType = UploadValidator.MarkdownContentType,
+                IsCurrent = true, UploadedAt = now, Status = DocumentVersionStatus.Pending,
+                Jobs = [new IngestionJob { Id = jobId, Status = IngestionJobStatus.Pending, CreatedAt = now }],
+            });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+        {
+            File.Delete(fullPath);
+            return new UploadOutcome.Conflict("The content was uploaded concurrently. Refresh the library before retrying.");
+        }
+        catch { File.Delete(fullPath); throw; }
+        return new UploadOutcome.Accepted(documentId, versionId, jobId, resolved.Issues);
+    }
+
     public async Task<ConfirmOutcome> ConfirmMetadataAsync(
         Guid organizationId, Guid documentId, ConfirmMetadataRequest request, CancellationToken ct)
     {

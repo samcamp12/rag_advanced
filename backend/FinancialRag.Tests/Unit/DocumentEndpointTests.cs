@@ -24,6 +24,14 @@ public class DocumentEndpointTests
             return Task.FromResult(outcome);
         }
 
+        public Guid? ReplacedDocumentId { get; private set; }
+        public Task<UploadOutcome> ReplaceAsync(Guid documentId, UploadDocumentRequest request, CancellationToken ct)
+        {
+            ReplacedDocumentId = documentId;
+            Last = request;
+            return Task.FromResult(outcome);
+        }
+
         public Task<PagedResult<DocumentSummary>> ListAsync(DocumentListQuery query, CancellationToken ct) =>
             Task.FromResult(new PagedResult<DocumentSummary>([], query.Page, query.PageSize, 0));
 
@@ -222,6 +230,27 @@ public class DocumentEndpointTests
 
         service.DeleteResult = DeleteDocumentOutcome.NotFound;
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync(url)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Replacement_queues_a_new_version_with_the_document_id_and_original_bytes()
+    {
+        var accepted = new UploadOutcome.Accepted(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var service = new FakeService(accepted);
+        using var factory = Factory(service); using var client = factory.CreateClient();
+        var response = await client.PostAsync($"/api/documents/{accepted.DocumentId}/versions", Form("replacement.md", "# Changed budget"));
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(accepted.DocumentId, service.ReplacedDocumentId);
+        Assert.Equal("# Changed budget", Encoding.UTF8.GetString(service.Last!.Content));
+    }
+
+    [Fact]
+    public async Task Replacement_maps_not_found_and_conflict()
+    {
+        using var missing = Factory(new FakeService(new UploadOutcome.NotFound())); using var client = missing.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/documents/{Guid.NewGuid()}/versions", Form("a.md", "# x"))).StatusCode);
+        using var busy = Factory(new FakeService(new UploadOutcome.Conflict("Indexing is active."))); using var busyClient = busy.CreateClient();
+        Assert.Equal(HttpStatusCode.Conflict, (await busyClient.PostAsync($"/api/documents/{Guid.NewGuid()}/versions", Form("a.md", "# x"))).StatusCode);
     }
 
     [Fact]

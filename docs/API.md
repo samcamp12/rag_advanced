@@ -49,3 +49,81 @@ Permanently removes the document, all versions and original files, ingestion job
 
 ### `GET /api/ingestion-jobs/{jobId}` and `POST /api/ingestion-jobs/{jobId}/retry`
 Job `status` (`pending|running|completed|failed`), `stage` (`parsing|chunking|embedding|saving`), `attempts`, `lastError`. Retry re-queues a failed job (`202`); jobs in other states are returned unchanged.
+
+## M2: versioned Markdown answers
+
+### `POST /api/documents/{id}/versions`
+
+Multipart `file`, with the same extension/UTF-8/size limits as upload. The existing logical document's title/company/filing/period metadata is retained. Detected conflicts require uploading a separate document. Creates a new current version and job while retaining older files/chunks. New queries have no fallback to the older version while the replacement indexes.
+
+Returns `202 { documentId, versionId, jobId, issues }`; `200 { documentId, versionId, jobId, duplicate: true }` for identical current content; `400` validation problem; `404` outside current organization/not found; `409` for active indexing/review, content already in another document/older version, or a concurrent duplicate. `GET /api/documents/{id}` already returns all versions; download any original through `file?versionId=...`.
+
+### `POST /api/chat/ask`
+
+```json
+{
+  "question": "What is the approved budget for Project Aurora-ZX71?",
+  "conversationId": null,
+  "documentIds": ["11111111-1111-1111-1111-111111111111"],
+  "mode": "rag",
+  "retrievalEnabled": true,
+  "ticker": "CRCL",
+  "fiscalYear": 2027
+}
+```
+
+Only `question` is required (1–4000 characters). Omitted/empty `documentIds` means every ready current document matching other filters; at most 100 distinct valid IDs may be selected. Unknown/out-of-scope document IDs or conversations return `404`, not an expanded search. Only `rag` is implemented; `agent` and non-null `configProfileId` return `400`. Tickers are at most 16 characters and fiscal years 1900–2200. Conversation IDs group persisted independent turns; history is not injected into the answer prompt. `retrievalEnabled=false` abstains without calling OpenAI.
+
+`200` body:
+
+```json
+{
+  "conversationId": "22222222-2222-2222-2222-222222222222",
+  "retrievalTraceId": "33333333-3333-3333-3333-333333333333",
+  "answer": "The approved budget is $47.83 million. [1]",
+  "abstained": false,
+  "abstentionReason": null,
+  "claims": [{ "text": "The approved budget is $47.83 million.", "citationNumbers": [1] }],
+  "citations": [{
+    "number": 1,
+    "documentId": "11111111-1111-1111-1111-111111111111",
+    "documentVersionId": "44444444-4444-4444-4444-444444444444",
+    "chunkId": "55555555-5555-5555-5555-555555555555",
+    "pageStart": null, "pageEnd": null,
+    "quotedExcerpt": "The approved budget for Project Aurora-ZX71 is $47.83 million.",
+    "title": "Fictional Aurora budget", "filename": "Aurora_Project_2027_v1.md",
+    "versionNumber": 1, "sectionPath": "Approved budget"
+  }],
+  "usage": {
+    "model": "gpt-5.4-mini-2026-03-17",
+    "inputTokens": 600, "outputTokens": 120,
+    "estimatedGenerationCostUsd": 0.00099,
+    "pricingVersion": "openai-standard-2026-11-16",
+    "queryEmbeddingTokensEstimated": 14
+  }
+}
+```
+
+Token values above are illustrative. Generation usage is provider-reported; query embedding tokens use a local cl100k_base estimate. Cost uses configurable input/output standard prices and is an estimate, excluding embedding/retries/cache discounts. A custom model returns null cost unless `Rag:PricedModel` and its prices are explicitly configured. No generation call means zero generation tokens/cost.
+
+Abstention returns empty claims/citations and a message specific to the reason: `retrieval_disabled`, `no_context`, `insufficient_evidence` (model declines), or `invalid_citations` (evidence was retrieved but the draft failed validation). Every claimed citation must refer to the exact context supplied, still be organization-accessible, and quote source text verbatim. With prompt `markdown-rag-v2-excerpt-ids`, the model selects short `evidenceId` values; the server resolves them to original 6–1000-character excerpts, chunk IDs and provenance. The model's display omits U+200B/U+FEFF layout characters, while returned quotations retain the original characters. Existing indexed documents need no reindexing. Legacy quotation drafts still require exact matches. Validation does not by itself prove semantic entailment.
+
+`400` validation problem example: `{ "errors": { "request": ["Question must contain 1–4000 characters."] } }`. Missing/rejected credentials or model configuration yields `503` with setup detail; other upstream failures yield `502`. Database errors yield `503` with migration/setup guidance. No provider error body or API key is exposed. Client cancellation propagates to downstream calls; already incurred provider charges are not reversed.
+
+### Saved conversations, source passages and traces
+
+- `GET /api/chat/conversations`: latest 50 `{ id, title, createdAt }` records in the current organization.
+- `GET /api/chat/conversations/{id}`: latest 100 run snapshots in chronological order, or `404`.
+- `GET /api/rag-runs/{id}`: one immutable snapshot, or `404`. Includes `request`, `question`, `response` (or null), `retrieval`, `generationMs`, `totalMs`, `providerResponseId`, and sanitized `error` (or null). New generated runs also include `generation: { draft, validationFailure }`; failures contain `code` and optional zero-based `claimIndex`/`citationIndex`. Older runs may have no generation diagnostics. The retrieval trace includes candidates with cosine ranks/scores, document/version/profile IDs and full text. Each `context` entry includes original `excerpts` with their evidence IDs; `contextText` is exactly the serialized display sent to the model. Records include K limits, context/output budgets, tokenizer, embedding model/dimensions and prompt version.
+- `GET /api/retrieval/chunks/{id}`: organization-authorized indexed text and provenance for any preserved version, including noncurrent versions; `404` if absent/removed. Never redirects to a newer chunk.
+- `POST /api/retrieval/debug`: accepts the same request/filter shape, validates scope and returns retrieval/context only, without generation or persistence. May incur a query embedding request. Available only in Development (`404` otherwise). The context is what **would** be sent if generating an answer.
+
+All routes explicitly use the development organization until M6 authentication. Saved run snapshots survive document deletion and can retain earlier evidence excerpts; original-file/chunk links become unavailable. No external web/file search or agent tools run in M2.
+
+### Automatic query interpretation (2026-11-21)
+
+A single unambiguous `filed on April 20, 2022` or `filed on 2022-04-20` phrase adds a filing-date filter. Explicit `FY2021` / `fiscal year 2021` phrases can fill an omitted fiscal-year filter; a bare year is not treated as a fiscal year. Company names and ticker aliases resolve against the organization's document-backed company catalog. Explicit `ticker` / `fiscalYear` fields take precedence and selected document IDs remain an additional constraint. Ambiguous multi-year/company questions do not infer a single filter; no matching scope does not trigger a broader fallback.
+
+New traces have optional `queryAnalysis: { searchText, keywords, ticker, fiscalYear, filingDate, tickerSource, fiscalYearSource, warnings, version }`. Filter origins are `explicit`, `question`, or null. `searchText` is the exact text embedded for retrieval; generation still receives the original question. `keywords` lists focused tokens for inspection, not a keyword-retrieval branch. `version` is `query-analysis-v1`. `queryEmbeddingTokensEstimated` now counts the focused text actually embedded.
+
+`score` remains cosine similarity and new candidates are ranked in descending cosine order. `retrievalStrategy` is `vector`; the revenue-row special case has been removed. Optional older `vector_with_aggregate_rows` / `selectionReason` fields remain readable for historical snapshots. No request schema change, migration or reindex is required.

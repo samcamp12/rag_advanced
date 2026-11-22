@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useState } from 'react'
 import { isActive, listDocuments, removeDocument, retryJob, type DocumentSummary } from '../documents'
 import { ReviewPanel } from './ReviewPanel'
+import { VersionPanel } from './VersionPanel'
 
 function fiscalLabel(d: DocumentSummary) {
   if (d.fiscalYear === null) return '—'
@@ -29,6 +30,7 @@ function StatusCell({ document }: { document: DocumentSummary }) {
 export function DocumentLibrary() {
   const queryClient = useQueryClient()
   const [reviewing, setReviewing] = useState<string | null>(null)
+  const [versions, setVersions] = useState<string | null>(null)
   const { data, isPending, isError, error } = useQuery({
     queryKey: ['documents'],
     queryFn: ({ signal }) => listDocuments(signal),
@@ -82,6 +84,7 @@ export function DocumentLibrary() {
                 <td>
                   {d.title}
                   <div className="muted">{d.currentVersion?.filename}</div>
+                  {d.currentVersion && <div className="muted">Version {d.currentVersion.versionNumber}</div>}
                 </td>
                 <td>
                   {d.ticker ?? '—'}
@@ -101,6 +104,7 @@ export function DocumentLibrary() {
                   <a href={`/api/documents/${d.documentId}/file`} download>
                     Download
                   </a>
+                  <button type="button" onClick={() => setVersions(versions === d.documentId ? null : d.documentId)}>Replace file / versions</button>
                   {d.currentVersion?.status === 'needs_review' && (
                     <button type="button" onClick={() => setReviewing(d.documentId)}>
                       Review
@@ -120,7 +124,7 @@ export function DocumentLibrary() {
                     disabled={remove.isPending || retry.isPending || !!(d.currentVersion && isActive(d.currentVersion.status))}
                     title={d.currentVersion && isActive(d.currentVersion.status) ? 'Wait for indexing to finish before removing this document.' : undefined}
                     onClick={() => {
-                      if (window.confirm(`Remove "${d.title}"? This permanently deletes the uploaded file and all indexed chunks.`)) {
+                      if (window.confirm(`Remove "${d.title}"? This permanently deletes all file versions and indexed chunks. Earlier chat sources will no longer open.`)) {
                         remove.mutate(d.documentId)
                       }
                     }}
@@ -129,6 +133,9 @@ export function DocumentLibrary() {
                   </button>
                 </td>
               </tr>
+              {versions === d.documentId && <tr><td colSpan={9} className="review-cell">
+                <VersionPanel document={d} onDone={() => setVersions(null)} />
+              </td></tr>}
               {reviewing === d.documentId && d.currentVersion?.status === 'needs_review' && (
                 <tr>
                   <td colSpan={9} className="review-cell">

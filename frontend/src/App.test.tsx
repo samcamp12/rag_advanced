@@ -27,10 +27,10 @@ describe('App shell', () => {
   })
 
   it('labels unbuilt pages honestly', () => {
-    renderApp('/chat')
+    renderApp('/experiment-lab')
 
-    expect(screen.getByRole('heading', { name: 'Chat' })).toBeInTheDocument()
-    expect(screen.getByText(/Not implemented yet — planned for M2/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Experiment Lab' })).toBeInTheDocument()
+    expect(screen.getByText(/Not implemented yet — planned for M3/)).toBeInTheDocument()
   })
 
   it('shows all primary navigation entries', () => {

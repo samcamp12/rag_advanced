@@ -53,3 +53,17 @@ API keys and passwords live only in `.env` (gitignored) or environment variables
 | `HTTP 429` in logs | Rate limit; the client backs off up to 5 times, then the job is retried (max 3 attempts). |
 
 Original files live under `Storage__RootPath` (default `%LOCALAPPDATA%\FinancialRag\storage`); the API and worker must share it.
+
+## 6. M2 Markdown RAG
+
+Apply migrations and restart the application. `scripts/migrate.ps1 -Configuration Release` avoids output locks held by a running Debug API/worker. Keep `OpenAI__ApiKey` server-side. Empty `OpenAI__GenerationModel` uses `gpt-5.4-mini-2026-03-17`; choose another Responses/structured-output-compatible model if your API project lacks access. Restart the API after changing environment settings. The embedding model must still match the stored index profile; a generation-model change alone needs no reindexing.
+
+Ask a self-contained question in Chat; choose indexed documents or explicit company/fiscal-year filters. Citation buttons show exact text plus a version-specific download. No page number is claimed for Markdown. Open the retrieval trace to check whether the relevant passage was among the final context, not just among candidates. Turning retrieval off intentionally abstains; it is an evidence-dependence check.
+
+If a response is 503 mentioning credentials/model, check server configuration and account access. A 503 mentioning migration/database requires the migration or database repair. A 502 indicates upstream generation/embedding failure; retry or inspect the sanitized saved run. Invalid citations produce abstention rather than an HTTP failure; inspect its trace and evidence. Empty retrieval can mean no ready current versions, restrictive filters, or an incompatible embedding model/profile.
+
+For `invalid_citations`, open the saved trace to see the model draft and exact validation code (for example `unknown_evidence_id` or `unauthorized_chunk`). The `markdown-rag-v2-excerpt-ids` prompt selects server-held excerpts instead of asking the model to reproduce table formatting and invisible Unicode. Restart the API after this code update; no migration or reindexing is needed. Existing saved failures are immutable and retain their old prompt version; submit a new question to verify the update. The prompt also requires explicit column-year labels before interpreting comparative financial tables.
+
+Replacement is for corrections to the same filing; it preserves original metadata and rejects detected company/period conflicts. Do not use it for the next quarter's filing. Pending/indexing/review documents cannot be replaced. The newly uploaded version becomes current immediately; failed indexing requires Retry before it can answer. Original historical downloads remain available by `versionId`. Removing the logical document deletes all versions; conversation/trace snapshots remain, with unavailable live sources clearly indicated.
+
+Verification commands: `scripts/ci.ps1` for offline checks; `scripts/verify-m2.ps1` for isolated PostgreSQL schemas with fake providers; `scripts/verify-m2.ps1 -OpenAI` for a small billed acceptance test using configured credentials. These M2 tests isolate their schema/history/storage and never process the running application's queue. See `docs/M2_DEMO.md`.

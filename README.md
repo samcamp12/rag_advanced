@@ -1,8 +1,8 @@
 # Financial Research Copilot
 
-Source-grounded research over public-company filings (initial focus: CRCL, NBIS, IREN, BE). Upload filing PDFs, index them locally, and ask questions answered with page-level citations. See [FINANCIAL_RAG_CODING_PLAN.md](FINANCIAL_RAG_CODING_PLAN.md) for the full roadmap.
+Source-grounded research over public-company filings (initial focus: CRCL, NBIS, IREN, BE). Upload Markdown filings, index them locally, and ask questions answered with version-specific section/chunk citations. PDF ingestion and page citations are planned. See [FINANCIAL_RAG_CODING_PLAN.md](FINANCIAL_RAG_CODING_PLAN.md) for the full roadmap.
 
-**Current status: M0 (bootstrap) + Markdown upload and indexing.** You can upload `.md` files with filing metadata; a background worker parses them, splits them into 600-token chunks (100 overlap), embeds the chunks with OpenAI and stores text, vectors and a full-text column in PostgreSQL. PDF upload, retrieval and chat are not built yet (those pages are labeled "Not implemented yet").
+**Current status: M2 baseline RAG over Markdown.** Upload and index `.md` files, ask source-grounded questions in Chat, inspect exact context and cosine ranks in the Retrieval Debugger, and replace files while preserving historical versions and citations. PDF parsing/viewing remains deferred. Experiment Lab and Agent Traces are still planned for M3/M5.
 
 Markdown has no page numbers, so chunks store `page_start/page_end = NULL` (unknown) and keep the heading path (`section_path`) instead.
 
@@ -51,9 +51,25 @@ curl.exe -F "file=@20251112-10-Q-Circle Internet Group, Inc.-0001876042-25-00004
 ```powershell
 .\scripts\ci.ps1         # offline: backend build+tests, frontend lint+tests+build (no DB/API key)
 .\scripts\verify-db.ps1  # live: migrated DB, seeded companies, pgvector distance query
+.\scripts\verify-m2.ps1  # live DB: isolated schema; fake AI, no API bill
+.\scripts\verify-m2.ps1 -OpenAI # also runs a small billed end-to-end OpenAI test
 curl http://localhost:5110/api/health        # liveness -> 200
 curl http://localhost:5110/api/health/ready  # 200 when DB + pgvector + migrations OK, else 503 with details
 ```
+
+## Ask indexed Markdown questions (M2)
+
+Set `OpenAI__ApiKey` in `.env`. The generation default is the pinned `gpt-5.4-mini-2026-03-17`; `OpenAI__GenerationModel` can override it, and an empty value uses the default. The query embedding remains `text-embedding-3-small` (1536 dimensions), matching existing compatible chunks. Generation model changes do not require reindexing.
+
+Apply the new migration and restart the API/worker/UI. If a running Debug server locks build output, use `.\scripts\migrate.ps1 -Configuration Release`, then restart the dev command normally.
+
+In **Chat**, select documents or filter by ticker and fiscal year, then ask a self-contained question. Numbered citations open the exact indexed passage and a download of its original version. **Retrieval Debugger** shows cosine ranks, profile/version IDs, timings, and the exact context sent to the generation model. Turning off **Use indexed evidence** deliberately abstains without calling either model. Conversation history is persisted locally; M2 searches each question independently rather than resolving follow-up pronouns.
+
+Questions now also extract explicit `FY2021` / `fiscal year 2021`, a single `filed on April 20, 2022` date, and unambiguous company names/ticker aliases from the accessible document catalog. Chat's explicit company/year filters take precedence. Retrieval embeds focused search text, while generation receives the original question. The debugger's **Query interpretation** shows the search terms, effective filters, their origins and any ambiguity/conflict warnings. This is deterministic preprocessing for the existing cosine search; no extra model call, keyword-search branch, migration or reindex is needed. Multiple-year/company questions stay broad unless explicitly filtered.
+
+The Library's **Replace file / versions** action creates a new version of the same filing, retaining old files/chunks. The new version becomes current immediately; no older version is used for new answers while it is indexing or failed. Review or retry the current version as appropriate. Earlier citations retain the older version ID. **Remove** deletes every original/indexed version; saved chat/trace snapshots remain, and opening a removed source reports it unavailable.
+
+See [the M2 demo and verification guide](docs/M2_DEMO.md) for the fictional budget scenario and measured test results. Next milestone: M3 Evaluation harness and Experiment Lab.
 
 ## Layout
 
@@ -66,7 +82,9 @@ scripts/   dev, migrate, ci, verify-db
 
 ## Known limitations
 
-- Live database verification requires PostgreSQL credentials and pgvector on your machine. The offline suite covers parsing, chunking, validation, the OpenAI client (fake HTTP) and the HTTP layer; the database-backed upload/index flow is covered only by opt-in live tests (`verify-db.ps1`), which have **not been run yet** because pgvector was not installed on the development machine. The job-claim SQL and generated `tsvector` column were checked on a throwaway PostgreSQL 18 without pgvector.
-- Only Markdown is ingested; there is no PDF viewer, retrieval or chat yet.
+- Live tests require PostgreSQL credentials and pgvector. M2's isolated-schema database test and real OpenAI test passed on 2026-11-16, including version replacement, historical source access, changed answers and abstention. Existing older live tests are separately opt-in; see [M2 verification](docs/M2_DEMO.md).
+- Only Markdown is ingested; citations point to sections/chunks and original version downloads, with unknown pages. PDF ingestion/viewing remains deferred.
 - A failed job is retried automatically up to 3 attempts for transient errors; configuration errors (missing key, wrong dimensions) fail at once and need a manual **Retry**.
 - No authentication; a single seeded development organization is used (M6 adds auth and tenancy).
+- Citation validation checks source membership, organization scope, immutable version/chunk IDs and exact quotes. It does not mathematically prove that an arbitrary generated claim follows from its quote. The model must still follow grounding instructions; M3 adds systematic evaluation.
+- Exact vector search is the M2 baseline. Keyword/hybrid retrieval, reranking, HNSW, streaming and conversation-aware query rewriting are deferred. No accuracy/throughput benchmark is claimed from the small acceptance test.

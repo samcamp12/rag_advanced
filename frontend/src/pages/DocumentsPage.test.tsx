@@ -90,6 +90,28 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/ingestion-jobs/j1/retry', { method: 'POST' }))
   })
 
+  it('shows preserved versions and uploads a replacement to the version endpoint', async () => {
+    const document = doc({})
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return Promise.resolve(json({ documentId: 'd1', versionId: 'v2', jobId: 'j2' }, 202))
+      if (url === '/api/documents/d1') return Promise.resolve(json({ summary: document, versions: [
+        document.currentVersion, { ...document.currentVersion, versionId: 'v0', versionNumber: 0, filename: 'older.md', isCurrent: false },
+      ] }))
+      return Promise.resolve(json({ ...emptyList, items: [document], totalCount: 1 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace file / versions' }))
+    expect(await screen.findByRole('link', { name: 'older.md' })).toHaveAttribute('href', '/api/documents/d1/file?versionId=v0')
+    const file = new File(['# Updated budget'], 'new.md', { type: 'text/markdown' })
+    await userEvent.upload(screen.getByLabelText('Replacement Markdown file'), file)
+    await userEvent.click(screen.getByRole('button', { name: 'Replace and index' }))
+    expect(await screen.findByText(/previous versions are preserved/)).toBeInTheDocument()
+    const upload = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    expect(upload[0]).toBe('/api/documents/d1/versions')
+    expect((upload[1].body as FormData).get('file')).toBe(file)
+  })
+
   it('confirms removal, sends DELETE for the selected document, and refreshes the library', async () => {
     const other = doc({}, { documentId: 'd2', title: 'Other filing' })
     const fetchMock = vi.fn()

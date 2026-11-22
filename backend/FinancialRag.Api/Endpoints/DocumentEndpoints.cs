@@ -16,6 +16,7 @@ public static class DocumentEndpoints
 
         // No cookie auth exists yet, so antiforgery protects nothing here; revisit with M6 authentication.
         documents.MapPost("/", UploadAsync).DisableAntiforgery().WithName("UploadDocument");
+        documents.MapPost("/{id:guid}/versions", ReplaceAsync).DisableAntiforgery().WithName("ReplaceDocument");
         documents.MapGet("/", ListAsync).WithName("ListDocuments");
         documents.MapGet("/{id:guid}", GetAsync).WithName("GetDocument");
         documents.MapDelete("/{id:guid}", DeleteAsync).WithName("DeleteDocument");
@@ -87,6 +88,31 @@ public static class DocumentEndpoints
             UploadOutcome.NeedsReview r => Results.Accepted(
                 $"/api/documents/{r.DocumentId}", new { r.DocumentId, r.VersionId, JobId = (Guid?)null, NeedsReview = true, r.Issues }),
             UploadOutcome.Duplicate d => Results.Ok(new { d.DocumentId, d.VersionId, d.JobId, Duplicate = true }),
+            UploadOutcome.Invalid i => Results.ValidationProblem(i.Errors.ToDictionary(e => e.Key, e => e.Value)),
+            _ => Results.Problem(),
+        };
+    }
+
+    private static async Task<IResult> ReplaceAsync(Guid id, HttpRequest request, IDocumentService service,
+        IOptions<IngestionOptions> options, CancellationToken ct)
+    {
+        if (!request.HasFormContentType)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["Send multipart/form-data with a 'file' part."] });
+        var form = await request.ReadFormAsync(ct);
+        var file = form.Files["file"];
+        if (file is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["A 'file' part is required."] });
+        if (file.Length > options.Value.MaxUploadBytes)
+            return Results.Problem("The replacement file exceeds the maximum upload size.", statusCode: 413);
+        using var buffer = new MemoryStream((int)file.Length);
+        await using (var stream = file.OpenReadStream()) await stream.CopyToAsync(buffer, ct);
+        var outcome = await service.ReplaceAsync(id, new UploadDocumentRequest(OrganizationId, file.FileName,
+            buffer.ToArray(), new UploadMetadata(null, null, null, null, null, null, null)), ct);
+        return outcome switch
+        {
+            UploadOutcome.Accepted a => Results.Accepted($"/api/ingestion-jobs/{a.JobId}", new { a.DocumentId, a.VersionId, a.JobId, a.Issues }),
+            UploadOutcome.Duplicate d => Results.Ok(new { d.DocumentId, d.VersionId, d.JobId, Duplicate = true }),
+            UploadOutcome.NotFound => Results.NotFound(),
+            UploadOutcome.Conflict c => Results.Problem(c.Message, statusCode: 409),
             UploadOutcome.Invalid i => Results.ValidationProblem(i.Errors.ToDictionary(e => e.Key, e => e.Value)),
             _ => Results.Problem(),
         };

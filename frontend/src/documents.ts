@@ -37,6 +37,7 @@ export interface VersionView {
   uploadedAt: string
   chunkCount: number
   latestJob: JobView | null
+  isCurrent?: boolean
 }
 
 export interface DocumentSummary {
@@ -105,7 +106,7 @@ export class ApiError extends Error {
   }
 }
 
-async function toApiError(response: Response): Promise<ApiError> {
+export async function toApiError(response: Response): Promise<ApiError> {
   try {
     const body = (await response.json()) as { errors?: Record<string, string[]>; detail?: string; title?: string }
     if (body.errors) return new ApiError('Please fix the highlighted fields.', body.errors)
@@ -113,6 +114,20 @@ async function toApiError(response: Response): Promise<ApiError> {
   } catch {
     return new ApiError(`Request failed (HTTP ${response.status}).`)
   }
+}
+
+export async function replaceDocument(documentId: string, file: File): Promise<UploadResponse> {
+  const form = new FormData()
+  form.append('file', file)
+  const response = await fetch(`/api/documents/${documentId}/versions`, { method: 'POST', body: form })
+  if (!response.ok) throw await toApiError(response)
+  return await response.json() as UploadResponse
+}
+
+export async function getDocument(documentId: string, signal?: AbortSignal): Promise<{ summary: DocumentSummary; versions: VersionView[] }> {
+  const response = await fetch(`/api/documents/${documentId}`, { signal })
+  if (!response.ok) throw await toApiError(response)
+  return await response.json()
 }
 
 export async function uploadDocument(fields: UploadFields): Promise<UploadResponse> {

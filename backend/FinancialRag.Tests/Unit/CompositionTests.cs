@@ -1,6 +1,8 @@
 using FinancialRag.Application.Documents;
 using FinancialRag.Domain.Abstractions;
 using FinancialRag.Infrastructure.Ingestion;
+using FinancialRag.Application.Rag;
+using FinancialRag.Infrastructure.Rag;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,6 +20,9 @@ public class CompositionTests
         Assert.IsType<OpenAiEmbeddingProvider>(scope.ServiceProvider.GetRequiredService<IEmbeddingProvider>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IDocumentService>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IngestionProcessor>());
+        Assert.IsType<VectorRetriever>(scope.ServiceProvider.GetRequiredService<IRetriever>());
+        Assert.IsType<OpenAiChatModel>(scope.ServiceProvider.GetRequiredService<IChatModel>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<RagService>());
         Assert.Equal("markdown-1", scope.ServiceProvider.GetRequiredService<IDocumentParser>().ParserVersion);
     }
 }

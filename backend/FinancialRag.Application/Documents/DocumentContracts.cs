@@ -20,6 +20,8 @@ public abstract record UploadOutcome
     public sealed record Duplicate(Guid DocumentId, Guid VersionId, Guid? JobId) : UploadOutcome;
 
     public sealed record Invalid(IReadOnlyDictionary<string, string[]> Errors) : UploadOutcome;
+    public sealed record NotFound : UploadOutcome;
+    public sealed record Conflict(string Message) : UploadOutcome;
 }
 
 public sealed record JobView(
@@ -124,6 +126,7 @@ public enum DeleteDocumentOutcome
 public interface IDocumentService
 {
     Task<UploadOutcome> UploadAsync(UploadDocumentRequest request, CancellationToken cancellationToken);
+    Task<UploadOutcome> ReplaceAsync(Guid documentId, UploadDocumentRequest request, CancellationToken cancellationToken);
 
     Task<PagedResult<DocumentSummary>> ListAsync(DocumentListQuery query, CancellationToken cancellationToken);
 

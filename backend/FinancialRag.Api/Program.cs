@@ -14,7 +14,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 const string FrontendCorsPolicy = "frontend";
 var allowedOrigins = builder.Configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>()?.AllowedOrigins ?? [];
 builder.Services.AddCors(o => o.AddPolicy(FrontendCorsPolicy, p =>
-    p.WithOrigins(allowedOrigins).WithMethods("GET", "POST").AllowAnyHeader()));
+    p.WithOrigins(allowedOrigins).WithMethods("GET", "POST", "DELETE").AllowAnyHeader()));
 
 var app = builder.Build();
 
@@ -26,6 +26,7 @@ if (app.Environment.IsDevelopment())
 app.UseCors(FrontendCorsPolicy);
 
 app.MapDocumentEndpoints();
+app.MapRagEndpoints();
 
 // Liveness: needs no database or credentials.
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "FinancialRag.Api" }))

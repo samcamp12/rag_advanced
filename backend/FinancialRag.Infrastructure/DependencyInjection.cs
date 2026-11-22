@@ -6,6 +6,8 @@ using FinancialRag.Domain.Abstractions;
 using FinancialRag.Infrastructure.Documents;
 using FinancialRag.Infrastructure.Ingestion;
 using FinancialRag.Infrastructure.Persistence;
+using FinancialRag.Application.Rag;
+using FinancialRag.Infrastructure.Rag;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,6 +53,16 @@ public static class DependencyInjection
         });
         services.AddScoped<IDocumentService, DocumentService>();
         services.AddScoped<IngestionProcessor>();
+        services.AddSingleton<IValidateOptions<RagOptions>, RagOptionsValidator>();
+        services.AddOptions<RagOptions>().Configure(o => configuration.GetSection(RagOptions.SectionName).Bind(o)).ValidateOnStart();
+        services.AddHttpClient<IChatModel, OpenAiChatModel>(client =>
+        {
+            client.BaseAddress = new Uri("https://api.openai.com/");
+            client.Timeout = TimeSpan.FromSeconds(120);
+        });
+        services.AddScoped<IRetriever, VectorRetriever>();
+        services.AddScoped<IRagStore, RagStore>();
+        services.AddScoped<RagService>();
 
         return services;
     }

@@ -7,6 +7,7 @@ namespace FinancialRag.Infrastructure.Ingestion;
 public sealed class TiktokenTextTokenizer : ITextTokenizer
 {
     private readonly Tokenizer _tokenizer = TiktokenTokenizer.CreateForModel("gpt-4");
+    public int CountTokens(string text) => _tokenizer.CountTokens(text);
 
     public IReadOnlyList<TokenSpan> Tokenize(string text)
     {

@@ -121,6 +121,7 @@ table.documents td:last-child {
   display: flex;
   gap: 0.75rem;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .badge {
@@ -200,3 +201,19 @@ table.documents td.review-cell {
   padding: 0.4rem 0.9rem;
   cursor: pointer;
 }
+
+.chat-form, .version-panel { display: grid; gap: 0.8rem; margin: 1rem 0; padding: 1rem; border: 1px solid #d9d9d9; border-radius: 6px; background: white; }
+.chat-form label, .version-panel label { display: grid; gap: 0.3rem; }
+.chat-form input, .chat-form textarea, .chat-form select { font: inherit; padding: 0.4rem; }
+.chat-form fieldset { display: grid; gap: 0.7rem; border: 1px solid #d9d9d9; }
+.chat-form label.document-choice { display: flex; align-items: baseline; margin: 0.4rem 0; }
+.chat-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.chat-layout:has(.evidence-pane) { grid-template-columns: minmax(0, 1fr) minmax(18rem, 1fr); }
+.chat-turn, .evidence-pane, .retrieval-hits li { background: white; border: 1px solid #d9d9d9; border-radius: 6px; padding: 1rem; margin: 1rem 0; overflow-wrap: anywhere; }
+.chat-turn h2 { font-size: 1.1rem; }
+.evidence-pane { align-self: start; position: sticky; top: 1rem; }
+.evidence-pane blockquote { border-left: 3px solid #2b3a67; margin: 1rem 0; padding-left: 0.8rem; }
+.citation { color: #163a8a; background: #edf2ff; border: 1px solid #c6d3ef; border-radius: 3px; cursor: pointer; margin: 0 0.15rem; }
+.source-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; max-height: 28rem; overflow: auto; }
+button:disabled { cursor: default; opacity: 0.6; }
+@media (max-width: 760px) { .chat-layout:has(.evidence-pane) { grid-template-columns: minmax(0, 1fr); } .evidence-pane { position: static; } }

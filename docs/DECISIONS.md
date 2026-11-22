@@ -17,3 +17,13 @@
 | 13 | `OpenAI:EmbeddingDimensions` must be 1536 | The column is `vector(1536)`; another size needs a new column and index profile. |
 | 14 | `document_versions.organization_id` is denormalized | Lets a unique index enforce SHA-256 dedupe per organization, race-free. |
 | 15 | Upload endpoint calls `DisableAntiforgery()` | No cookie auth exists yet; revisit in M6. |
+
+## M2 decisions (2026-11-16)
+
+- Use the pinned `gpt-5.4-mini-2026-03-17` generation snapshot for a balance of cost and structured-answer capability. The earlier GPT-4.1 mini example is not the chosen default: its current documentation marks it deprecated. The default is overridable without changing embeddings. Official reference: https://developers.openai.com/api/docs/models/gpt-5.4-mini.
+- Use Responses REST with strict JSON Schema, `store=false`, and an empty tool list. Grounding output is claims plus verbatim quotes, not provider-generated URLs. Reference: https://developers.openai.com/api/docs/guides/structured-outputs.
+- M2 keeps exact cosine vector search; no raw keyword/vector score blending, reranking or approximate index. Enforce organization, selected documents, ticker/year, current/ready status and compatible embedding model/dimensions in SQL before ranking and limiting. Reference: https://github.com/pgvector/pgvector-dotnet.
+- Keep whole chunks under a cl100k_base context budget including serialized source metadata; trace exactly those strings. Reject the entire answer if a citation is invalid. Structural provenance validation and semantic grounding are different guarantees; M3 must measure support/accuracy.
+- Preserve immutable original files/chunks per replacement version, keep logical filing metadata stable, and make the new version current immediately. Abstain while it indexes instead of answering from stale data. The user explicitly selected version preservation.
+- Persist each conversation turn and retrieval hit/context as an immutable JSON snapshot under `rag_runs`; separate messages/hits tables are unnecessary for M2 replay. Snapshot retention survives document deletion and is documented. Access to live sources and every trace is explicitly organization scoped.
+- Keep public contracts additive: document upload/deduplication still behaves as before; replacement is an explicit new endpoint. No PDF ingestion or fabricated page links are introduced.

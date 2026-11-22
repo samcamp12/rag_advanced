@@ -18,6 +18,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<IngestionJob> IngestionJobs => Set<IngestionJob>();
     public DbSet<IndexProfile> IndexProfiles => Set<IndexProfile>();
     public DbSet<DocumentChunk> DocumentChunks => Set<DocumentChunk>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<RagRun> RagRuns => Set<RagRun>();
 
     private static readonly ValueConverter<FilingType, string> FilingTypeConverter = new(
         v => UploadValidator.FilingTypeToString(v),
@@ -29,6 +31,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("vector");
+
+        modelBuilder.Entity<Conversation>(e =>
+        {
+            e.ToTable("conversations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.OrganizationId, x.CreatedAt });
+        });
+        modelBuilder.Entity<RagRun>(e =>
+        {
+            e.ToTable("rag_runs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Snapshot).HasColumnType("jsonb");
+            e.HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.OrganizationId, x.ConversationId, x.CreatedAt });
+        });
 
         modelBuilder.Entity<Document>(e =>
         {
@@ -63,6 +83,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(x => x.Document).WithMany(d => d.Versions).HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.OrganizationId, x.Sha256 }).IsUnique();
             e.HasIndex(x => new { x.DocumentId, x.VersionNumber }).IsUnique();
+            e.HasIndex(x => x.DocumentId).IsUnique().HasFilter("is_current = true");
         });
 
         modelBuilder.Entity<IngestionJob>(e =>

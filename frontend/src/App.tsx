@@ -2,6 +2,8 @@ import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { DocumentsPage } from './pages/DocumentsPage'
 import { NotImplemented } from './pages/NotImplemented'
 import { SettingsPage } from './pages/SettingsPage'
+import { ChatPage } from './pages/ChatPage'
+import { RetrievalDebuggerPage } from './pages/RetrievalDebuggerPage'
 
 const pages = [
   {
@@ -53,7 +55,7 @@ export default function App() {
             <Route
               key={p.path}
               path={`/${p.path}`}
-              element={<NotImplemented title={p.label} milestone={p.milestone} description={p.description} />}
+              element={p.path === 'chat' ? <ChatPage /> : p.path === 'retrieval-debugger' ? <RetrievalDebuggerPage /> : <NotImplemented title={p.label} milestone={p.milestone} description={p.description} />}
             />
           ))}
           <Route path="/settings" element={<SettingsPage />} />
