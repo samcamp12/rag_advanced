@@ -20,13 +20,13 @@ public class RagTests
         public Task<IReadOnlyList<RetrievalHit>> RetrieveAsync(RetrievalRequest request, CancellationToken ct)
         { Calls++; Last = request; return Task.FromResult(hits); }
     }
-    internal sealed class FakeModel(string json) : IChatModel
+    internal sealed class FakeModel(string json, string verdict = "{\"reason\":\"Supported by the supplied evidence.\",\"supported\":true}") : IChatModel
     {
         public string Model => OpenAiOptions.DefaultGenerationModel;
         public int Calls { get; private set; }
         public ChatRequest? Last { get; private set; }
         public Task<ChatCompletion> CompleteAsync(ChatRequest request, CancellationToken ct)
-        { Calls++; Last = request; return Task.FromResult(new ChatCompletion(json, 200, 60, "resp-test", Model)); }
+        { Calls++; Last = request; return Task.FromResult(new ChatCompletion(request.VerifyEvidence ? verdict : json, 200, 60, "resp-test", Model)); }
     }
     internal sealed class FakeEmbeddings : IEmbeddingProvider
     {
@@ -80,7 +80,7 @@ public class RagTests
         var trace = Assert.Single(store.Runs).Retrieval!;
         Assert.Contains(trace.ContextText, model.Last!.UserPrompt);
         Assert.Equal(hit.ChunkId, Assert.Single(trace.Context).Hit.ChunkId);
-        Assert.Equal(200, result.Usage.InputTokens);
+        Assert.Equal(400, result.Usage.InputTokens);
         Assert.NotNull(result.Usage.EstimatedGenerationCostUsd);
     }
 
@@ -96,6 +96,25 @@ public class RagTests
         Assert.Equal(0, model.Calls);
         Assert.Equal(enabled ? 1 : 0, retriever.Calls);
         Assert.Equal(0, result.Usage.InputTokens);
+    }
+
+    [Theory]
+    [InlineData("{\"reason\":\"The amount belongs to a different report.\",\"supported\":false}")]
+    [InlineData("invalid verdict")]
+    public async Task Evidence_checker_rejection_or_malformed_verdict_still_withholds_the_answer(string verdict)
+    {
+        var hit = Hit() with { FilingDate = new DateOnly(2027, 4, 1) };
+        var model = new FakeModel(SelectedDraft(), verdict);
+        var store = new FakeStore();
+        var answer = await Service(new FakeRetriever([hit]), model, store)
+            .AskAsync(Guid.NewGuid(), new AskRequest("Revenue?"), default);
+        Assert.True(answer.Abstained);
+        Assert.Equal("unsupported_claims", answer.AbstentionReason);
+        Assert.Empty(answer.Citations);
+        Assert.Equal(verdict, store.Runs[0].Generation!.EvidenceCheck!.Verdict);
+        using var input = JsonDocument.Parse(model.Last!.UserPrompt.Split("\nSOURCES")[0]);
+        Assert.True(input.RootElement.TryGetProperty("claims", out _));
+        Assert.Equal("2027-04-01", input.RootElement.GetProperty("citations")[0].GetProperty("FilingDate").GetString());
     }
 
     [Theory]
@@ -244,7 +263,7 @@ public class RagTests
         using var db = new AppDbContextFactory().CreateDbContext([]);
         var retriever = new VectorRetriever(db, new FakeEmbeddings());
         var sql = retriever.Search(new RetrievalRequest(Guid.NewGuid(), "consolidated revenues", [Guid.NewGuid()], 20, "CRCL", 2027,
-            new DateOnly(2028, 4, 20)), new Vector(Enumerable.Repeat(0.01f, 1536).ToArray())).ToQueryString();
+            new DateOnly(2028, 4, 20), new DateOnly(2028, 4, 1)), new Vector(Enumerable.Repeat(0.01f, 1536).ToArray())).ToQueryString();
         Assert.Contains("organization_id", sql);
         Assert.Contains("is_current", sql);
         Assert.Contains("ready", sql);
@@ -253,6 +272,8 @@ public class RagTests
         Assert.Contains("<=>", sql);
         Assert.Contains("fiscal_year", sql);
         Assert.Contains("filing_date", sql);
+        Assert.Contains("filing_date >=", sql);
+        Assert.Contains("filing_date <", sql);
         Assert.Contains("LIMIT", sql);
     }
 }

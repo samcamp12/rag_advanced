@@ -11,9 +11,11 @@ export function RetrievalTraceView({ trace, generated = false }: { trace: Retrie
       {trace.queryAnalysis.keywords.length > 0 && <p>Search terms: {trace.queryAnalysis.keywords.join(', ')}</p>}
       {trace.queryAnalysis.ticker && <p>Company filter: {trace.queryAnalysis.ticker} ({trace.queryAnalysis.tickerSource === 'explicit' ? 'selected in chat' : 'extracted from question'})</p>}
       {trace.queryAnalysis.fiscalYear !== null && <p>Fiscal year filter: {trace.queryAnalysis.fiscalYear} ({trace.queryAnalysis.fiscalYearSource === 'explicit' ? 'selected in chat' : 'extracted from question'})</p>}
+      {!!trace.queryAnalysis.filingMonths?.length && <p>Filing months: {trace.queryAnalysis.filingMonths.map(month => month.slice(0, 7)).join(', ')}</p>}
       {trace.queryAnalysis.warnings.map(warning => <p key={warning} role="status">{warning}</p>)}
     </section>}
     {trace.filingDate && <p>Filing date filter: {trace.filingDate}</p>}
+    {trace.retrievalStrategy === 'vector_with_bm25_rerank' && <p>Context selection combines vector rank with query-term relevance in source text. Candidate ranks and scores below remain the original cosine results; exact context shows the order sent to the model.</p>}
     {trace.retrievalStrategy === 'vector_with_aggregate_rows' && <p>Consolidated revenue rows are prioritized before vector candidates. Scores remain cosine similarity; rank reflects evidence selection.</p>}
     {trace.candidates.length === 0 && <p>No matching indexed passages. Retrieval may be disabled or the selected documents are not ready.</p>}
     <ol className="retrieval-hits">{trace.candidates.map(hit => <li key={hit.chunkId}>

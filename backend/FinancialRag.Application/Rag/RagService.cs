@@ -32,16 +32,33 @@ public sealed class RagService(IRetriever retriever, IChatModel model, IRagStore
         var timer = Stopwatch.StartNew();
         var companies = request.RetrievalEnabled ? await store.GetSearchCompaniesAsync(organizationId, ct) : [];
         var analysis = FinancialQuery.Analyze(request, companies);
-        var hits = request.RetrievalEnabled
-            ? await retriever.RetrieveAsync(new RetrievalRequest(organizationId, analysis.SearchText, request.DocumentIds,
-                _options.CandidateK, analysis.Ticker, analysis.FiscalYear, analysis.FilingDate), ct)
-            : [];
+        var retrieval = new RetrievalRequest(organizationId, analysis.SearchText, request.DocumentIds,
+            _options.CandidateK, analysis.Ticker, analysis.FiscalYear, analysis.FilingDate,
+            KeywordQuery: string.Join(' ', analysis.Keywords));
+        var hits = new List<RetrievalHit>();
+        if (request.RetrievalEnabled)
+        {
+            // Search each explicitly requested filing month so one report cannot crowd out the other.
+            if (analysis.FilingMonths is { Count: > 0 } months)
+                foreach (var month in months)
+                    hits.AddRange(await retriever.RetrieveAsync(retrieval with { FilingMonth = month }, ct));
+            else hits.AddRange(await retriever.RetrieveAsync(retrieval, ct));
+        }
+        hits = hits.DistinctBy(h => h.ChunkId).OrderByDescending(h => h.Score)
+            .Select((h, i) => h with { Rank = i + 1 }).ToList();
+        var ranked = QueryReranker.Rank(hits, analysis.FilingMonths is { Count: > 0 }
+            ? analysis.SearchText + " " + string.Join(' ', analysis.Keywords) : analysis.SearchText,
+            focused: analysis.FilingMonths is { Count: > 0 });
+        if (analysis.FilingMonths is { Count: > 1 })
+            ranked = ranked.GroupBy(h => h.DocumentId).SelectMany(g => g.Select((hit, index) => (hit, index)))
+                .OrderBy(x => x.index).Select(x => x.hit).ToArray();
         var elapsed = timer.Elapsed.TotalMilliseconds;
-        var context = Grounding.Assemble(hits, tokenizer, _options.FinalK, _options.ContextBudgetTokens);
+        var context = Grounding.Assemble(ranked, tokenizer, _options.FinalK, _options.ContextBudgetTokens);
         return new RetrievalTrace(hits, context.Sources, context.Text, context.Tokens, _options.ContextBudgetTokens,
             elapsed, embeddings.Model, embeddings.Dimensions, Grounding.PromptVersion,
             CandidateK: _options.CandidateK, FinalK: _options.FinalK, MaxOutputTokens: _options.MaxOutputTokens,
-            FilingDate: analysis.FilingDate, RetrievalStrategy: "vector", QueryAnalysis: analysis);
+            FilingDate: analysis.FilingDate, RetrievalStrategy: analysis.FilingMonths is { Count: > 0 }
+                ? "hybrid_with_bm25_rerank" : QueryReranker.Strategy, QueryAnalysis: analysis);
     }
 
     public async Task<AskResponse> AskAsync(Guid organizationId, AskRequest request, CancellationToken ct)
@@ -67,20 +84,41 @@ public sealed class RagService(IRetriever retriever, IChatModel model, IRagStore
                     completion = await model.CompleteAsync(new ChatRequest(Grounding.SystemPrompt,
                         System.Text.Json.JsonSerializer.Serialize(new { question = request.Question })
                         + "\nSOURCES (JSON lines):\n" + trace.ContextText, _options.MaxOutputTokens), ct);
+                    run = run with { ProviderResponseId = completion.ResponseId };
+                    var authorized = await store.AuthorizedChunksAsync(organizationId, trace.Context.Select(e => e.Hit.ChunkId).ToArray(), ct);
+                    var validation = Grounding.ValidateDetailed(completion.Text, trace.Context, authorized);
+                    (claims, citations, reason) = (validation.Claims, validation.Citations, validation.Rejection);
+                    run = run with { Generation = new(completion.Text, validation.Failure) };
+                    if (reason is null)
+                    {
+                        var check = await model.CompleteAsync(new ChatRequest(Grounding.VerificationPrompt,
+                            System.Text.Json.JsonSerializer.Serialize(new { question = request.Question, claims,
+                                citations = citations.Select(c => new { c.Number, c.Filename,
+                                    FilingDate = trace.Context.First(e => e.Hit.ChunkId == c.ChunkId).Hit.FilingDate,
+                                    QuotedExcerpt = c.QuotedExcerpt.Replace("\u200B", "").Replace("\uFEFF", "") }) })
+                            + "\nSOURCES (JSON lines):\n" + trace.ContextText, _options.MaxOutputTokens, VerifyEvidence: true), ct);
+                        var supported = Grounding.IsSupported(check.Text);
+                        run = run with { Generation = run.Generation! with {
+                            EvidenceCheck = new(check.Text, check.ResponseId, supported)
+                        } };
+                        completion = completion with {
+                            InputTokens = completion.InputTokens + check.InputTokens,
+                            OutputTokens = completion.OutputTokens + check.OutputTokens
+                        };
+                        if (!supported) (claims, citations, reason) = ([], [], "unsupported_claims");
+                    }
                 }
                 finally { run = run with { GenerationMs = generation.Elapsed.TotalMilliseconds }; }
-                run = run with { ProviderResponseId = completion.ResponseId };
-                var authorized = await store.AuthorizedChunksAsync(organizationId, trace.Context.Select(e => e.Hit.ChunkId).ToArray(), ct);
-                var validation = Grounding.ValidateDetailed(completion.Text, trace.Context, authorized);
-                (claims, citations, reason) = (validation.Claims, validation.Citations, validation.Rejection);
-                run = run with { Generation = new(completion.Text, validation.Failure) };
             }
             var actualModel = completion.ActualModel ?? model.Model;
             var priced = actualModel == _options.PricedModel;
+            var embeddingQueries = trace.QueryAnalysis?.FilingMonths is { Count: > 0 } months
+                ? months.Count(month => trace.Candidates.Any(h => h.FilingDate >= month && h.FilingDate < month.AddMonths(1))) : 1;
             var usage = new RagUsage(actualModel, completion.InputTokens, completion.OutputTokens,
                 priced ? (completion.InputTokens * _options.InputUsdPerMillion + completion.OutputTokens * _options.OutputUsdPerMillion) / 1_000_000m : null,
                 priced ? _options.PricingVersion : null,
-                request.RetrievalEnabled && trace.Candidates.Count > 0 ? tokenizer.CountTokens(trace.QueryAnalysis?.SearchText ?? request.Question) : 0);
+                request.RetrievalEnabled && trace.Candidates.Count > 0
+                    ? embeddingQueries * tokenizer.CountTokens(trace.QueryAnalysis?.SearchText ?? request.Question) : 0);
             var answer = reason is null
                 ? string.Join("\n\n", claims.Select(c => c.Text + " " + string.Join(" ", c.CitationNumbers.Select(n => $"[{n}]"))))
                 : Grounding.AbstentionMessage(reason);

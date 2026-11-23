@@ -5,6 +5,7 @@ export interface RetrievalHit {
   pageStart: number | null; pageEnd: number | null; text: string; rank: number; score: number
   title: string; filename: string; versionNumber: number; sectionPath: string | null; contextHeader: string | null
   selectionReason?: string | null
+  filingDate?: string | null
 }
 export interface Citation {
   number: number; documentId: string; documentVersionId: string; chunkId: string
@@ -28,13 +29,14 @@ export interface RetrievalTrace {
   embeddingModel: string; embeddingDimensions: number; promptVersion: string; scoreMetric: string
   filingDate?: string | null; retrievalStrategy?: string
   queryAnalysis?: { searchText: string; keywords: string[]; ticker: string | null; fiscalYear: number | null
-    filingDate: string | null; tickerSource: string | null; fiscalYearSource: string | null; warnings: string[]; version: string } | null
+    filingDate: string | null; filingMonths?: string[] | null; tickerSource: string | null; fiscalYearSource: string | null; warnings: string[]; version: string } | null
 }
 export interface RagRun {
   id: string; conversationId: string; question: string; createdAt: string; request: AskRequest
   response: AskResponse | null; retrieval: RetrievalTrace | null; generationMs: number; totalMs: number
   providerResponseId: string | null; error: string | null
-  generation?: { draft: string; validationFailure: { code: string; claimIndex: number | null; citationIndex: number | null } | null } | null
+  generation?: { draft: string; validationFailure: { code: string; claimIndex: number | null; citationIndex: number | null } | null
+    evidenceCheck?: { verdict: string; providerResponseId: string | null; supported: boolean } | null } | null
 }
 export interface Conversation { id: string; title: string; createdAt: string }
 

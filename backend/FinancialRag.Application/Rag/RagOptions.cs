@@ -6,8 +6,8 @@ public sealed class RagOptions
 {
     public const string SectionName = "Rag";
     public int CandidateK { get; set; } = 20;
-    public int FinalK { get; set; } = 5;
-    public int ContextBudgetTokens { get; set; } = 5000;
+    public int FinalK { get; set; } = 8;
+    public int ContextBudgetTokens { get; set; } = 8000;
     public int MaxOutputTokens { get; set; } = 1800;
     // Estimates for the pinned default only, not an invoice. Custom models have no inferred pricing.
     public decimal InputUsdPerMillion { get; set; } = 0.75m;

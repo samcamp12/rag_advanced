@@ -181,7 +181,7 @@ public class M2LiveTests
         Assert.Equal(2027, trace.QueryAnalysis.FiscalYear);
         Assert.Equal(new DateOnly(2028, 4, 20), trace.QueryAnalysis.FilingDate);
         Assert.Equal("total consolidated revenues", trace.QueryAnalysis.SearchText);
-        Assert.Equal("vector", trace.RetrievalStrategy);
+        Assert.Equal(QueryReranker.Strategy, trace.RetrievalStrategy);
         Assert.All(trace.Candidates, h => Assert.Equal(accepted.DocumentId, h.DocumentId));
         Assert.DoesNotContain(trace.Candidates, h => h.DocumentId == older.DocumentId);
         Assert.Equal(gold.Id, trace.Context[0].Hit.ChunkId);
@@ -199,6 +199,8 @@ public class M2LiveTests
         Assert.Equal(gold.Id, Grounding.Assemble(hits, new TiktokenTextTokenizer(), 5, 5000).Sources[0].Hit.ChunkId);
         Assert.Empty(await retriever.RetrieveAsync(request with { OrganizationId = Guid.NewGuid() }, default));
         Assert.Empty(await retriever.RetrieveAsync(request with { FilingDate = new DateOnly(2029, 4, 20) }, default));
+        Assert.NotEmpty(await retriever.RetrieveAsync(request with { FilingDate = null, FilingMonth = new DateOnly(2028, 4, 1) }, default));
+        Assert.Empty(await retriever.RetrieveAsync(request with { FilingDate = null, FilingMonth = new DateOnly(2028, 5, 1) }, default));
         Assert.Empty(await retriever.RetrieveAsync(request with { DocumentIds = [Guid.NewGuid()] }, default));
         Assert.Empty(await retriever.RetrieveAsync(request with { FiscalYear = 2026 }, default));
         Assert.Empty(await retriever.RetrieveAsync(request with { Ticker = "NBIS" }, default));

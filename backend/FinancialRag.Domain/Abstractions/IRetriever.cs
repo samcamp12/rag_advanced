@@ -13,7 +13,9 @@ public sealed record RetrievalRequest(
     int TopK,
     string? Ticker = null,
     int? FiscalYear = null,
-    DateOnly? FilingDate = null);
+    DateOnly? FilingDate = null,
+    DateOnly? FilingMonth = null,
+    string? KeywordQuery = null);
 
 public sealed record RetrievalHit(
     Guid ChunkId,
@@ -30,4 +32,5 @@ public sealed record RetrievalHit(
     int VersionNumber = 1,
     string? SectionPath = null,
     string? ContextHeader = null,
-    string? SelectionReason = null);
+    string? SelectionReason = null,
+    DateOnly? FilingDate = null);

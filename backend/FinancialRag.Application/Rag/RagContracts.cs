@@ -17,7 +17,9 @@ public sealed record EvidenceExcerpt(string EvidenceId, string Text);
 public sealed record ContextEvidence(RetrievalHit Hit, string SerializedSource, int Tokens,
     IReadOnlyList<EvidenceExcerpt>? Excerpts = null);
 public sealed record CitationValidationFailure(string Code, int? ClaimIndex = null, int? CitationIndex = null);
-public sealed record GenerationDiagnostics(string Draft, CitationValidationFailure? ValidationFailure);
+public sealed record EvidenceCheckDiagnostics(string Verdict, string? ProviderResponseId, bool Supported);
+public sealed record GenerationDiagnostics(string Draft, CitationValidationFailure? ValidationFailure,
+    EvidenceCheckDiagnostics? EvidenceCheck = null);
 public sealed record GroundingValidation(IReadOnlyList<AnswerClaim> Claims, IReadOnlyList<Citation> Citations,
     string? Rejection, CitationValidationFailure? Failure = null);
 public sealed record RetrievalTrace(IReadOnlyList<RetrievalHit> Candidates, IReadOnlyList<ContextEvidence> Context,

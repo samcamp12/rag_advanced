@@ -26,6 +26,7 @@ export function RetrievalDebuggerPage() {
       {run.data?.generation?.validationFailure && <p role="alert">Citation validation: {run.data.generation.validationFailure.code}
         {run.data.generation.validationFailure.claimIndex !== null && ` · claim ${run.data.generation.validationFailure.claimIndex + 1}`}
         {run.data.generation.validationFailure.citationIndex !== null && ` · citation ${run.data.generation.validationFailure.citationIndex + 1}`}</p>}
+      {run.data?.generation?.evidenceCheck && <p>Evidence support check: {run.data.generation.evidenceCheck.supported ? 'Supported' : 'Unsupported; answer withheld'}.</p>}
       {run.data?.generation && <details><summary>Model draft before citation validation</summary><pre className="source-text">{run.data.generation.draft}</pre></details>}
     </> : <form className="chat-form" onSubmit={e => { e.preventDefault(); debug.mutate() }}>
       <label>Retrieval question <textarea required maxLength={4000} value={question} onChange={e => setQuestion(e.target.value)} /></label>

@@ -1,5 +1,10 @@
 # Decisions
 
+## Filing-comparison fixes (2026-11-22)
+
+- Keep normal vector retrieval; use the existing full-text index to supplement candidates for explicitly requested filing months. Search those months separately and interleave their documents during context selection so one report cannot crowd out the other. Reuse the current BM25/RRF reranker, with financial comparison vocabulary and separate lexical terms retaining requested numbers. No new dependency, migration, agent loop or reindexing.
+- Supply explicit source filing dates and server-resolved numbered citations to evidence verification. Permit direct arithmetic and chronology, record a short reason before the Boolean verdict, and keep unsupported/malformed checks withholding the entire answer. A model verdict is still an estimate, not a correctness guarantee.
+
 | # | Decision | Reason |
 | --- | --- | --- |
 | 1 | Built-in ASP.NET OpenAPI (`AddOpenApi`) instead of Swashbuckle | Fewer dependencies; Swashbuckle had no clear gain for M0. `Microsoft.OpenApi` pinned to 2.13.0 because the 2.0.0 transitive version has a high-severity advisory (NU1903). |
@@ -22,8 +27,14 @@
 
 - Use the pinned `gpt-5.4-mini-2026-03-17` generation snapshot for a balance of cost and structured-answer capability. The earlier GPT-4.1 mini example is not the chosen default: its current documentation marks it deprecated. The default is overridable without changing embeddings. Official reference: https://developers.openai.com/api/docs/models/gpt-5.4-mini.
 - Use Responses REST with strict JSON Schema, `store=false`, and an empty tool list. Grounding output is claims plus verbatim quotes, not provider-generated URLs. Reference: https://developers.openai.com/api/docs/guides/structured-outputs.
-- M2 keeps exact cosine vector search; no raw keyword/vector score blending, reranking or approximate index. Enforce organization, selected documents, ticker/year, current/ready status and compatible embedding model/dimensions in SQL before ranking and limiting. Reference: https://github.com/pgvector/pgvector-dotnet.
+- M2 keeps exact cosine vector candidate search; no raw keyword/vector score blending or approximate index. Query-aware context reranking was added below. Enforce organization, selected documents, ticker/year, current/ready status and compatible embedding model/dimensions in SQL before ranking and limiting. Reference: https://github.com/pgvector/pgvector-dotnet.
 - Keep whole chunks under a cl100k_base context budget including serialized source metadata; trace exactly those strings. Reject the entire answer if a citation is invalid. Structural provenance validation and semantic grounding are different guarantees; M3 must measure support/accuracy.
 - Preserve immutable original files/chunks per replacement version, keep logical filing metadata stable, and make the new version current immediately. Abstain while it indexes instead of answering from stale data. The user explicitly selected version preservation.
 - Persist each conversation turn and retrieval hit/context as an immutable JSON snapshot under `rag_runs`; separate messages/hits tables are unnecessary for M2 replay. Snapshot retention survives document deletion and is documented. Access to live sources and every trace is explicitly organization scoped.
 - Keep public contracts additive: document upload/deduplication still behaves as before; replacement is an explicit new endpoint. No PDF ingestion or fabricated page links are introduced.
+
+### Query-aware context selection (2026-11-21)
+
+The retained-businesses failure had the direct answer at vector rank 9 but selected only ranks 1–5. Apply BM25 and reciprocal-rank fusion within the existing scoped candidate pool before assembling context. This is query-dependent and uses source text, with no company, answer, or financial-metric promotion rules. Original candidate ranks and cosine scores stay unchanged; context order and the strategy label distinguish selection. Whole-chunk budgeting and exact excerpt authorization remain enforced. The grounding prompt also preserves retained/divested relationships and requires abstention when an unresolved reference lacks the actual names. Citation validation still checks provenance, not semantic entailment.
+
+Live verification showed that stronger instructions alone could still produce an invented retained-business list from the incomplete original context. Source-valid drafts therefore receive a separate model evidence check using the question, draft and complete context. Only an explicit supported verdict permits returning the original draft. Rejection or a malformed verdict withholds all claims and citations. The extra call's usage and latency are included in totals, and diagnostics retain its verdict and response ID. This is a probabilistic guard, not proof; systematic evaluation remains necessary.

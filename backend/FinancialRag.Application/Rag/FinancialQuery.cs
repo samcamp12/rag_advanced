@@ -21,7 +21,8 @@ public static partial class FinancialQuery
 
     private static readonly HashSet<string> Filler = new(StringComparer.OrdinalIgnoreCase) {
         "a", "an", "the", "what", "which", "is", "are", "was", "were", "do", "does", "did",
-        "please", "tell", "me", "about", "of", "to", "for", "in", "on", "at", "by", "with", "according"
+        "please", "tell", "me", "about", "of", "to", "for", "in", "on", "at", "by", "with", "according",
+        "report", "filed", "show", "shows", "described"
     };
 
     public static QueryAnalysis Analyze(AskRequest request, IReadOnlyList<SearchCompany> companies)
@@ -30,13 +31,18 @@ public static partial class FinancialQuery
         var question = request.Question;
         var date = FilingDate(question);
         var working = date is null ? question : FiledOn().Replace(question, " ");
+        var months = FiledIn().Matches(question).Select(m => DateOnly.TryParseExact(m.Groups[1].Value,
+                "MMMM yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month) ? (DateOnly?)month : null)
+            .Where(m => m.HasValue).Select(m => m!.Value).Distinct().ToArray();
+        if (months.Length > 0) working = FiledIn().Replace(working, " ");
         var fiscalMatches = FiscalYear().Matches(question);
         var years = Year().Matches(FiscalYear().Replace(working, "$1"))
             .Select(m => m.Value).Distinct().ToArray();
-        int? inferredYear = fiscalMatches.Count > 0 && years.Length == 1
+        // A fiscal period being compared can appear in multiple filings with different fiscal years.
+        int? inferredYear = fiscalMatches.Count > 0 && years.Length == 1 && months.Length <= 1
             ? int.Parse(fiscalMatches[0].Groups[1].Value, CultureInfo.InvariantCulture) : null;
         if (fiscalMatches.Count > 0 && inferredYear is null)
-            warnings.Add("Multiple years were mentioned; no single fiscal year was inferred.");
+            warnings.Add("Multiple periods or filings were mentioned; no single fiscal year was inferred.");
         var year = request.FiscalYear ?? inferredYear;
         if (request.FiscalYear is not null && inferredYear is not null && request.FiscalYear != inferredYear)
             warnings.Add("The explicit fiscal-year filter takes precedence over the year in the question.");
@@ -60,11 +66,27 @@ public static partial class FinancialQuery
                 working = AliasRegex(alias.Value, alias.IsTicker).Replace(working, " ");
 
         working = ReportBoilerplate().Replace(working, " ");
+        var keywords = Word().Matches(working).Select(m => m.Value).Where(w => !Filler.Contains(w))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray();
+        if (months.Length > 1)
+        {
+            // Filing comparisons need content vocabulary, rather than repeated report/date wording.
+            working = ComparisonBoilerplate().Replace(working, " ");
+            working = Sale().Replace(working, "sale divestment closing");
+            if (Why().IsMatch(question) && Number().IsMatch(working))
+            {
+                // Search for the reporting-basis explanation as well as the figures themselves.
+                working = FiscalYear().Replace(working, " ");
+                working = Number().Replace(working, " ");
+                working += " difference comparative financial information recast";
+            }
+        }
         var words = Word().Matches(working).Select(m => m.Value).Where(w => !Filler.Contains(w)).ToArray();
         var searchText = words.Length > 0 ? string.Join(' ', words) : question.Trim();
-        return new(searchText, words.Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray(), ticker, year, date,
+        return new(searchText, keywords, ticker, year, date,
             !string.IsNullOrWhiteSpace(explicitTicker) ? "explicit" : ticker is null ? null : "question",
-            request.FiscalYear is not null ? "explicit" : inferredYear is null ? null : "question", warnings);
+            request.FiscalYear is not null ? "explicit" : inferredYear is null ? null : "question", warnings,
+            FilingMonths: months);
     }
 
     private static IEnumerable<(string Value, bool IsTicker)> Aliases(SearchCompany company) =>
@@ -84,6 +106,9 @@ public static partial class FinancialQuery
     [GeneratedRegex(@"\bfiled\s+on\s+([A-Za-z]+ \d{1,2}, \d{4}|\d{4}-\d{2}-\d{2})\b", RegexOptions.IgnoreCase)]
     private static partial Regex FiledOn();
 
+    [GeneratedRegex(@"\bfiled\s+in\s+([A-Za-z]+\s+\d{4})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex FiledIn();
+
     [GeneratedRegex(@"\b(?:FY\s*|fiscal\s+year\s+)(19\d{2}|20\d{2}|21\d{2}|2200)\b", RegexOptions.IgnoreCase)]
     private static partial Regex FiscalYear();
 
@@ -93,6 +118,18 @@ public static partial class FinancialQuery
     [GeneratedRegex(@"\b(?:according\s+to\s+)?(?:the\s+)?(?:annual|quarterly)\s+(?:report|filing)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ReportBoilerplate();
 
+    [GeneratedRegex(@"\b(?:compare|status|each|reporting\s+point|same\s+fiscal\s+year|million|billion|while|it)\b|['’]s\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ComparisonBoilerplate();
+
+    [GeneratedRegex(@"\bsale\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Sale();
+
+    [GeneratedRegex(@"^\s*why\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Why();
+
+    [GeneratedRegex(@"\b\d+(?:\.\d+)?\b")]
+    private static partial Regex Number();
+
     [GeneratedRegex(@"[\p{L}\p{N}]+(?:[.\-][\p{L}\p{N}]+)*")]
     private static partial Regex Word();
 }
@@ -100,4 +137,4 @@ public static partial class FinancialQuery
 public sealed record SearchCompany(Guid Id, string Ticker, string Name, IReadOnlyList<string> Tickers, IReadOnlyList<string> Names);
 public sealed record QueryAnalysis(string SearchText, IReadOnlyList<string> Keywords, string? Ticker,
     int? FiscalYear, DateOnly? FilingDate, string? TickerSource, string? FiscalYearSource, IReadOnlyList<string> Warnings,
-    string Version = "query-analysis-v1");
+    string Version = "query-analysis-v2", IReadOnlyList<DateOnly>? FilingMonths = null);

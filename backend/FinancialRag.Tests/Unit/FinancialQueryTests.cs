@@ -1,5 +1,7 @@
 using FinancialRag.Application.Rag;
 using FinancialRag.Infrastructure.Ingestion;
+using FinancialRag.Domain.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace FinancialRag.Tests.Unit;
 
@@ -61,6 +63,54 @@ public class FinancialQueryTests
     }
 
     [Fact]
+    public void Filing_months_are_not_fiscal_years_and_do_not_pollute_search_text()
+    {
+        var request = new AskRequest("Why does the report filed in April 2025 show FY2024 revenue of $117.5 million, "
+            + "while the report filed in April 2026 shows $91.5 million for the same fiscal year?");
+        var result = FinancialQuery.Analyze(request, [Nebius]);
+        Assert.Equal([new DateOnly(2025, 4, 1), new DateOnly(2026, 4, 1)], result.FilingMonths);
+        Assert.Null(result.FiscalYear); // FY2024 is compared in two different reports.
+        Assert.DoesNotContain("April", result.SearchText);
+        Assert.DoesNotContain("2026", result.SearchText);
+        Assert.Contains("revenue", result.SearchText);
+        Assert.Contains("recast", result.SearchText);
+        Assert.DoesNotContain("117.5", result.SearchText); // The original question still goes to generation.
+        Assert.Equal(2024, FinancialQuery.Analyze(request with { FiscalYear = 2024 }, [Nebius]).FiscalYear);
+    }
+
+    private sealed class MonthlyRetriever(RetrievalHit[] older, RetrievalHit[] newer) : IRetriever
+    {
+        public List<RetrievalRequest> Requests { get; } = [];
+        public Task<IReadOnlyList<RetrievalHit>> RetrieveAsync(RetrievalRequest request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            return Task.FromResult<IReadOnlyList<RetrievalHit>>(request.FilingMonth?.Year == 2024 ? older : newer);
+        }
+    }
+
+    [Fact]
+    public async Task Filing_comparison_searches_both_months_and_keeps_both_documents_in_context()
+    {
+        var older = RagTests.Hit("The sale is planned; two closings are expected.") with { Score = 0.5 };
+        var newerDocumentId = Guid.NewGuid();
+        var newer = Enumerable.Range(0, 4).Select(_ => RagTests.Hit("The sale completed in July 2024.")
+            with { DocumentId = newerDocumentId }).ToArray();
+        var retriever = new MonthlyRetriever([older], newer);
+        var ids = new[] { older.DocumentId, newerDocumentId };
+        var org = Guid.NewGuid();
+        var service = new RagService(retriever, new RagTests.FakeModel("{}"), new RagTests.FakeStore(),
+            new RagTests.FakeEmbeddings(), new TiktokenTextTokenizer(), Options.Create(new RagOptions { FinalK = 2 }), TimeProvider.System);
+        var trace = await service.DebugAsync(org, new AskRequest("Compare the sale in the report filed in April 2024 "
+            + "with the report filed in April 2025.", DocumentIds: ids), default);
+        Assert.Equal([new DateOnly(2024, 4, 1), new DateOnly(2025, 4, 1)], retriever.Requests.Select(r => r.FilingMonth!.Value));
+        Assert.All(retriever.Requests, r => { Assert.Equal(org, r.OrganizationId); Assert.Equal(ids, r.DocumentIds); });
+        Assert.Equal(2, trace.Context.Count);
+        Assert.Contains(trace.Context, c => c.Hit.DocumentId == older.DocumentId);
+        Assert.Contains(trace.Context, c => c.Hit.DocumentId == newerDocumentId);
+        Assert.Equal(5, trace.Candidates.Count);
+    }
+
+    [Fact]
     public void Multiple_companies_are_not_narrowed_to_the_first_one()
     {
         var result = FinancialQuery.Analyze(new AskRequest("Compare Yandex and Bloom Energy cash balances."), [Nebius, Bloom]);
@@ -113,7 +163,7 @@ public class FinancialQueryTests
         Assert.Equal(new DateOnly(2022, 4, 20), Assert.Single(store.Runs).Retrieval!.FilingDate);
         Assert.DoesNotContain("2022", retriever.Last.Query); // The explicit filing date is represented by its filter.
         Assert.Contains("2021", retriever.Last.Query); // An unqualified year stays in search text.
-        Assert.Equal("vector", store.Runs[0].Retrieval!.RetrievalStrategy);
+        Assert.Equal(QueryReranker.Strategy, store.Runs[0].Retrieval!.RetrievalStrategy);
     }
 
     [Fact]

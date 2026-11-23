@@ -25,6 +25,10 @@ public sealed class OpenAiChatModel(HttpClient http, IOptions<OpenAiOptions> opt
           },"required":["text","citations"],"additionalProperties":false}}
         },"required":["answerable","claims"],"additionalProperties":false}
         """).RootElement.Clone();
+    private static readonly JsonElement VerificationSchema = JsonDocument.Parse("""
+        {"type":"object","properties":{"reason":{"type":"string"},"supported":{"type":"boolean"}},
+         "required":["reason","supported"],"additionalProperties":false}
+        """).RootElement.Clone();
 
     public async Task<ChatCompletion> CompleteAsync(ChatRequest request, CancellationToken ct)
     {
@@ -32,7 +36,8 @@ public sealed class OpenAiChatModel(HttpClient http, IOptions<OpenAiOptions> opt
             throw new ChatModelException("OpenAI API key is not configured. Set OpenAI__ApiKey in .env and restart the API.", true);
         var body = new { model = Model, store = false, tools = Array.Empty<object>(), max_output_tokens = request.MaxOutputTokens,
             input = new[] { new { role = "system", content = request.SystemPrompt }, new { role = "user", content = request.UserPrompt } },
-            text = new { format = new { type = "json_schema", name = "grounded_answer", strict = true, schema = Schema } } };
+            text = new { format = new { type = "json_schema", name = request.VerifyEvidence ? "evidence_support" : "grounded_answer",
+                strict = true, schema = request.VerifyEvidence ? VerificationSchema : Schema } } };
         for (var attempt = 0; ; attempt++)
         {
             try
