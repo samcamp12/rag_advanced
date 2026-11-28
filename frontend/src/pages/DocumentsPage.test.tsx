@@ -44,11 +44,12 @@ function doc(overrides: Partial<DocumentSummary['currentVersion'] & object>, ext
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <DocumentsPage />
     </QueryClientProvider>,
   )
+  return { ...view, client }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -110,7 +111,45 @@ describe('DocumentsPage', () => {
     const upload = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
     expect(upload[0]).toBe('/api/documents/d1/versions')
     expect((upload[1].body as FormData).get('file')).toBe(file)
+    expect(screen.getByLabelText('Replacement Markdown file')).toHaveValue('')
   })
+
+  it.each(['pending', 'indexing', 'needs_review'] as const)(
+    'allows choosing a replacement while %s and submits it once ready', async (status) => {
+      let document = doc({ status })
+      const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return Promise.resolve(json({ documentId: 'd1', versionId: 'v2', jobId: 'j2' }, 202))
+        if (url === '/api/documents/d1') return Promise.resolve(json({ summary: document, versions: [document.currentVersion] }))
+        return Promise.resolve(json({ ...emptyList, items: [document], totalCount: 1 }))
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const { client } = renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Replace file / versions' }))
+
+      const input = screen.getByLabelText('Replacement Markdown file')
+      expect(input).toBeEnabled()
+      const file = new File(['# Updated budget'], 'new.md', { type: 'text/markdown' })
+      await userEvent.upload(input, file)
+      expect((input as HTMLInputElement).files?.[0]).toBe(file)
+      const submit = screen.getByRole('button', { name: 'Replace and index' })
+      expect(submit).toBeDisabled()
+      expect(submit).toHaveAccessibleDescription(status === 'needs_review'
+        ? /Complete metadata review using the Review action/
+        : /Wait for indexing to finish/)
+      await userEvent.click(submit)
+      expect(fetchMock.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true)
+
+      document = doc({ status: 'ready' })
+      await client.invalidateQueries({ queryKey: ['documents'] })
+      await waitFor(() => expect(submit).toBeEnabled())
+      await userEvent.click(submit)
+
+      expect(await screen.findByText(/previous versions are preserved/)).toBeInTheDocument()
+      const upload = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+      expect(upload[0]).toBe('/api/documents/d1/versions')
+      expect((upload[1].body as FormData).get('file')).toBe(file)
+    },
+  )
 
   it('confirms removal, sends DELETE for the selected document, and refreshes the library', async () => {
     const other = doc({}, { documentId: 'd2', title: 'Other filing' })

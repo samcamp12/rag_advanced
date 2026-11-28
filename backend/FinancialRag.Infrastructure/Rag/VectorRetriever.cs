@@ -50,7 +50,9 @@ public sealed class VectorRetriever(AppDbContext db, IEmbeddingProvider embeddin
             throw new EmbeddingProviderException("The query embedding is invalid or has incompatible dimensions.");
         var vector = new Vector(vectors[0]);
         var rows = await Search(request, vector).ToListAsync(ct);
-        if (request.FilingMonth is not null && QueryReranker.Keywords(request.KeywordQuery ?? request.Query).Length > 0)
+        // Exact financial rows can be absent from the semantic top K. Include lexical
+        // candidates for ordinary questions too, within the identical authorization scope.
+        if (QueryReranker.Keywords(request.KeywordQuery ?? request.Query).Length > 0)
             rows.AddRange(await Search(request, vector, keyword: true).ToListAsync(ct));
         return rows.DistinctBy(h => h.ChunkId).OrderByDescending(h => h.Score).ThenBy(h => h.ChunkId)
             .Select((h, index) => h with { Rank = index + 1 }).ToList();

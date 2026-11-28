@@ -152,6 +152,28 @@ public class FinancialQueryTests
     }
 
     [Fact]
+    public void Profit_and_loss_paraphrase_adds_accounting_vocabulary_without_changing_scope()
+    {
+        var result = FinancialQuery.Analyze(new AskRequest(
+            "Did Yandex earn a profit in July-September 2024 while recording a loss over January-September?"), [Nebius]);
+        Assert.Contains("net income", result.SearchText);
+        Assert.Contains("net", result.Keywords);
+        Assert.Contains("July-September", result.SearchText);
+        Assert.Equal("NBIS", result.Ticker);
+        Assert.Null(result.FiscalYear);
+    }
+
+    [Theory]
+    [InlineData("Was gross profit positive despite a loss in 2024?")]
+    [InlineData("Compare operating profit and loss in 2024.")]
+    [InlineData("What were segment profit and loss in 2024?")]
+    public void Explicit_profit_metrics_are_not_reinterpreted_as_net_income(string question)
+    {
+        var result = FinancialQuery.Analyze(new AskRequest(question), []);
+        Assert.DoesNotContain("net income", result.SearchText);
+    }
+
+    [Fact]
     public async Task Explicit_filing_date_is_passed_to_retrieval_and_saved_in_trace()
     {
         var retriever = new RagTests.FakeRetriever([]);

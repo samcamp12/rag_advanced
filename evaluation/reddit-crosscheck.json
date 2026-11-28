@@ -1,0 +1,804 @@
+{
+  "name": "Reddit filing crosscheck (24 questions)",
+  "schema_version": 1,
+  "ticker": "RDDT",
+  "scope": "Only the eleven supplied filings. Filing dates are distinct from fiscal periods. No external sources.",
+  "grading_note": "Rule-based screening only; see evaluation/README.md. Sources are references, not mandatory citation matches.",
+  "sources": {
+    "F01": {
+      "filename": "20240508-10-Q-Reddit, Inc.-0001713445-24-000006.md",
+      "fiscal_year": 2024,
+      "period": "Q1",
+      "form": "10-Q"
+    },
+    "F02": {
+      "filename": "20240807-10-Q-Reddit, Inc.-0001713445-24-000054.md",
+      "fiscal_year": 2024,
+      "period": "Q2",
+      "form": "10-Q"
+    },
+    "F03": {
+      "filename": "20241030-10-Q-Reddit, Inc.-0001713445-24-000102.md",
+      "fiscal_year": 2024,
+      "period": "Q3",
+      "form": "10-Q"
+    },
+    "F04": {
+      "filename": "20250213-10-K-Reddit, Inc.-0001713445-25-000018.md",
+      "fiscal_year": 2024,
+      "period": "FY",
+      "form": "10-K"
+    },
+    "F05": {
+      "filename": "20250502-10-Q-Reddit, Inc.-0001713445-25-000102.md",
+      "fiscal_year": 2025,
+      "period": "Q1",
+      "form": "10-Q"
+    },
+    "F06": {
+      "filename": "20250801-10-Q-Reddit, Inc.-0001713445-25-000196.md",
+      "fiscal_year": 2025,
+      "period": "Q2",
+      "form": "10-Q"
+    },
+    "F07": {
+      "filename": "20251031-10-Q-Reddit, Inc.-0001713445-25-000227.md",
+      "fiscal_year": 2025,
+      "period": "Q3",
+      "form": "10-Q"
+    },
+    "F08": {
+      "filename": "20260206-10-K-Reddit, Inc.-0001713445-26-000022.md",
+      "fiscal_year": 2025,
+      "period": "FY",
+      "form": "10-K"
+    },
+    "F09": {
+      "filename": "20260501-10-Q-Reddit, Inc.-0001713445-26-000069.md",
+      "fiscal_year": 2026,
+      "period": "Q1",
+      "form": "10-Q"
+    },
+    "F10": {
+      "filename": "20260731-10-Q-Reddit, Inc.-0001713445-26-000100.md",
+      "fiscal_year": 2026,
+      "period": "Q2",
+      "form": "10-Q"
+    },
+    "F11": {
+      "filename": "20261030-10-Q-Reddit, Inc.-0001713445-26-000116.md",
+      "fiscal_year": 2026,
+      "period": "Q3",
+      "form": "10-Q"
+    }
+  },
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "direct",
+      "question": "When did Reddit's Class A shares begin trading, and what was the IPO price?",
+      "expected_answer": "Trading began on March 21, 2024, on the New York Stock Exchange. The IPO price was $34.00 per share.",
+      "answerable": true,
+      "sources": [
+        "F01"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F01",
+          "line": 411
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 34,
+          "tolerance": 0.005,
+          "label": "IPO price $34.00 per share"
+        },
+        {
+          "type": "regex",
+          "pattern": "(?:March\\s+21,?\\s+2024|2024-03-21|21\\s+March\\s+2024)",
+          "label": "Trading began March 21, 2024"
+        },
+        {
+          "type": "regex",
+          "pattern": "New York Stock Exchange|\\bNYSE\\b",
+          "label": "NYSE listing"
+        }
+      ]
+    },
+    {
+      "id": "Q02",
+      "category": "direct",
+      "question": "What revenue did Reddit report for Q2 2024 and the first six months of 2024?",
+      "expected_answer": "$281.184 million for Q2 and $524.147 million for the first six months.",
+      "answerable": true,
+      "sources": [
+        "F02"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F02",
+          "line": 259
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 281184000,
+          "tolerance": 50000,
+          "label": "Q2 2024 revenue $281.184 million"
+        },
+        {
+          "type": "money",
+          "value": 524147000,
+          "tolerance": 50000,
+          "label": "First-half 2024 revenue $524.147 million"
+        }
+      ]
+    },
+    {
+      "id": "Q03",
+      "category": "direct",
+      "question": "What were Reddit's net income or loss for Q3 2024 and the first nine months of 2024?",
+      "expected_answer": "Q3 net income was $29.853 million; the first nine months showed a net loss of $555.312 million.",
+      "answerable": true,
+      "sources": [
+        "F03"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F03",
+          "line": 270
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 29853000,
+          "tolerance": 50000,
+          "label": "Q3 2024 net income $29.853 million"
+        },
+        {
+          "type": "money",
+          "value": 555312000,
+          "tolerance": 50000,
+          "label": "Nine-month 2024 net loss $555.312 million"
+        },
+        {
+          "type": "regex",
+          "pattern": "\\b(?:loss|losses)\\b",
+          "label": "Identifies the cumulative loss"
+        }
+      ]
+    },
+    {
+      "id": "Q04",
+      "category": "direct",
+      "question": "What were Reddit's full-year 2024 revenue and net loss?",
+      "expected_answer": "Revenue was $1,300.205 million, and net loss was $484.276 million.",
+      "answerable": true,
+      "sources": [
+        "F04",
+        "F04"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F04",
+          "line": 1447
+        },
+        {
+          "source_id": "F04",
+          "line": 1458
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 1300205000,
+          "tolerance": 50000,
+          "label": "2024 revenue $1,300.205 million"
+        },
+        {
+          "type": "money",
+          "value": 484276000,
+          "tolerance": 50000,
+          "label": "2024 net loss $484.276 million"
+        },
+        {
+          "type": "regex",
+          "pattern": "\\b(?:loss|losses)\\b",
+          "label": "Identifies net loss"
+        }
+      ]
+    },
+    {
+      "id": "Q05",
+      "category": "direct",
+      "question": "What revenue did Reddit report for Q1 2025?",
+      "expected_answer": "$392.361 million for the three months ended March 31, 2025.",
+      "answerable": true,
+      "sources": [
+        "F05"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F05",
+          "line": 244
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 392361000,
+          "tolerance": 50000,
+          "label": "Q1 2025 revenue $392.361 million"
+        }
+      ]
+    },
+    {
+      "id": "Q06",
+      "category": "direct",
+      "question": "What were Reddit's net income for Q2 2025 and the first six months of 2025?",
+      "expected_answer": "$89.297 million for Q2 and $115.455 million for the first six months.",
+      "answerable": true,
+      "sources": [
+        "F06"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F06",
+          "line": 255
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 89297000,
+          "tolerance": 50000,
+          "label": "Q2 2025 net income $89.297 million"
+        },
+        {
+          "type": "money",
+          "value": 115455000,
+          "tolerance": 50000,
+          "label": "First-half 2025 net income $115.455 million"
+        }
+      ]
+    },
+    {
+      "id": "Q07",
+      "category": "direct",
+      "question": "What revenue did Reddit report for Q3 2025 and the first nine months of 2025?",
+      "expected_answer": "$584.911 million for Q3 and $1,476.899 million for the first nine months.",
+      "answerable": true,
+      "sources": [
+        "F07"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F07",
+          "line": 244
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 584911000,
+          "tolerance": 50000,
+          "label": "Q3 2025 revenue $584.911 million"
+        },
+        {
+          "type": "money",
+          "value": 1476899000,
+          "tolerance": 50000,
+          "label": "Nine-month 2025 revenue $1,476.899 million"
+        }
+      ]
+    },
+    {
+      "id": "Q08",
+      "category": "direct",
+      "question": "How much advertising revenue and other revenue did Reddit report for full-year 2025?",
+      "expected_answer": "Advertising revenue was $2,062.480 million; other revenue was $140.026 million.",
+      "answerable": true,
+      "sources": [
+        "F08",
+        "F08"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F08",
+          "line": 2063
+        },
+        {
+          "source_id": "F08",
+          "line": 2064
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 2062480000,
+          "tolerance": 50000,
+          "label": "2025 advertising revenue $2,062.480 million"
+        },
+        {
+          "type": "money",
+          "value": 140026000,
+          "tolerance": 50000,
+          "label": "2025 other revenue $140.026 million"
+        }
+      ]
+    },
+    {
+      "id": "Q09",
+      "category": "direct",
+      "question": "What were Reddit's revenue and net income for Q1 2026?",
+      "expected_answer": "Revenue was $663.411 million, and net income was $203.981 million.",
+      "answerable": true,
+      "sources": [
+        "F09",
+        "F09"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F09",
+          "line": 199
+        },
+        {
+          "source_id": "F09",
+          "line": 210
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 663411000,
+          "tolerance": 50000,
+          "label": "Q1 2026 revenue $663.411 million"
+        },
+        {
+          "type": "money",
+          "value": 203981000,
+          "tolerance": 50000,
+          "label": "Q1 2026 net income $203.981 million"
+        }
+      ]
+    },
+    {
+      "id": "Q10",
+      "category": "direct",
+      "question": "What revenue did Reddit report for Q2 2026 and the first six months of 2026?",
+      "expected_answer": "$804.905 million for Q2 and $1,468.316 million for the first six months.",
+      "answerable": true,
+      "sources": [
+        "F10"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F10",
+          "line": 197
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 804905000,
+          "tolerance": 50000,
+          "label": "Q2 2026 revenue $804.905 million"
+        },
+        {
+          "type": "money",
+          "value": 1468316000,
+          "tolerance": 50000,
+          "label": "First-half 2026 revenue $1,468.316 million"
+        }
+      ]
+    },
+    {
+      "id": "Q11",
+      "category": "direct",
+      "question": "How was Reddit's Q3 2026 revenue divided between advertising and other revenue?",
+      "expected_answer": "Advertising revenue was $846.996 million, and other revenue was $47.961 million, totaling $894.957 million.",
+      "answerable": true,
+      "sources": [
+        "F11",
+        "F11",
+        "F11"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F11",
+          "line": 457
+        },
+        {
+          "source_id": "F11",
+          "line": 458
+        },
+        {
+          "source_id": "F11",
+          "line": 459
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 846996000,
+          "tolerance": 50000,
+          "label": "Q3 2026 advertising revenue $846.996 million"
+        },
+        {
+          "type": "money",
+          "value": 47961000,
+          "tolerance": 50000,
+          "label": "Q3 2026 other revenue $47.961 million"
+        }
+      ]
+    },
+    {
+      "id": "Q12",
+      "category": "paraphrase",
+      "question": "At what price were Reddit shares offered to the public, and when could investors first trade them on the NYSE?",
+      "expected_answer": "Trading began on March 21, 2024, on the New York Stock Exchange. The IPO price was $34.00 per share.",
+      "answerable": true,
+      "sources": [
+        "F01"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F01",
+          "line": 411
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 34,
+          "tolerance": 0.005,
+          "label": "IPO price $34.00 per share"
+        },
+        {
+          "type": "regex",
+          "pattern": "(?:March\\s+21,?\\s+2024|2024-03-21|21\\s+March\\s+2024)",
+          "label": "Trading began March 21, 2024"
+        },
+        {
+          "type": "regex",
+          "pattern": "New York Stock Exchange|\\bNYSE\\b",
+          "label": "NYSE listing"
+        }
+      ],
+      "paraphrase_of": "Q01"
+    },
+    {
+      "id": "Q13",
+      "category": "paraphrase",
+      "question": "How much revenue did Reddit generate during April-June 2024, compared with January-June 2024?",
+      "expected_answer": "$281.184 million for Q2 and $524.147 million for the first six months.",
+      "answerable": true,
+      "sources": [
+        "F02"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F02",
+          "line": 259
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 281184000,
+          "tolerance": 50000,
+          "label": "Q2 2024 revenue $281.184 million"
+        },
+        {
+          "type": "money",
+          "value": 524147000,
+          "tolerance": 50000,
+          "label": "First-half 2024 revenue $524.147 million"
+        }
+      ],
+      "paraphrase_of": "Q02"
+    },
+    {
+      "id": "Q14",
+      "category": "paraphrase",
+      "question": "Did Reddit earn a profit in July-September 2024 while still recording a loss over January-September?",
+      "expected_answer": "Q3 net income was $29.853 million; the first nine months showed a net loss of $555.312 million.",
+      "answerable": true,
+      "sources": [
+        "F03"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F03",
+          "line": 270
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 29853000,
+          "tolerance": 50000,
+          "label": "Q3 2024 net income $29.853 million"
+        },
+        {
+          "type": "money",
+          "value": 555312000,
+          "tolerance": 50000,
+          "label": "Nine-month 2024 net loss $555.312 million"
+        },
+        {
+          "type": "regex",
+          "pattern": "\\b(?:loss|losses)\\b",
+          "label": "Identifies the cumulative loss"
+        }
+      ],
+      "paraphrase_of": "Q03"
+    },
+    {
+      "id": "Q15",
+      "category": "paraphrase",
+      "question": "In 2025, how much revenue came from ads, and how much came from the remaining revenue category?",
+      "expected_answer": "Advertising revenue was $2,062.480 million; other revenue was $140.026 million.",
+      "answerable": true,
+      "sources": [
+        "F08",
+        "F08"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F08",
+          "line": 2063
+        },
+        {
+          "source_id": "F08",
+          "line": 2064
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 2062480000,
+          "tolerance": 50000,
+          "label": "2025 advertising revenue $2,062.480 million"
+        },
+        {
+          "type": "money",
+          "value": 140026000,
+          "tolerance": 50000,
+          "label": "2025 other revenue $140.026 million"
+        }
+      ],
+      "paraphrase_of": "Q08"
+    },
+    {
+      "id": "Q16",
+      "category": "cross_period",
+      "question": "How much did annual revenue increase from 2024 to 2025, in dollars and percentage terms?",
+      "expected_answer": "Calculated: revenue increased from $1,300.205 million to $2,202.506 million, an increase of $902.301 million, or approximately 69.4%. The filing rounds growth to 69%.",
+      "answerable": true,
+      "sources": [
+        "F04",
+        "F08"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F04",
+          "line": 1447
+        },
+        {
+          "source_id": "F08",
+          "line": 1373
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 902301000,
+          "tolerance": 50000,
+          "label": "Revenue increase $902.301 million"
+        },
+        {
+          "type": "percent",
+          "value": 69.3968258851,
+          "tolerance": 0.5,
+          "label": "Revenue growth approximately 69.4% (69% accepted)"
+        }
+      ],
+      "calculated": true
+    },
+    {
+      "id": "Q17",
+      "category": "cross_period",
+      "question": "Using full-year and nine-month results, what was Reddit's Q4 2024 revenue?",
+      "expected_answer": "Calculated: $427.707 million = $1,300.205 million full-year revenue minus $872.498 million nine-month revenue.",
+      "answerable": true,
+      "sources": [
+        "F04",
+        "F03"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F04",
+          "line": 1447
+        },
+        {
+          "source_id": "F03",
+          "line": 259
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 427707000,
+          "tolerance": 50000,
+          "label": "Derived Q4 2024 revenue $427.707 million"
+        }
+      ],
+      "calculated": true
+    },
+    {
+      "id": "Q18",
+      "category": "cross_period",
+      "question": "Do the separately reported revenues for Q1, Q2, and Q3 2026 reconcile to reported nine-month revenue?",
+      "expected_answer": "Yes. Calculated: $663.411 million + $804.905 million + $894.957 million = $2,363.273 million, matching reported nine-month revenue.",
+      "answerable": true,
+      "sources": [
+        "F09",
+        "F10",
+        "F11"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F09",
+          "line": 199
+        },
+        {
+          "source_id": "F10",
+          "line": 197
+        },
+        {
+          "source_id": "F11",
+          "line": 207
+        }
+      ],
+      "checks": [
+        {
+          "type": "money",
+          "value": 663411000,
+          "tolerance": 50000,
+          "label": "Q1 2026 revenue"
+        },
+        {
+          "type": "money",
+          "value": 804905000,
+          "tolerance": 50000,
+          "label": "Q2 2026 revenue"
+        },
+        {
+          "type": "money",
+          "value": 894957000,
+          "tolerance": 50000,
+          "label": "Q3 2026 revenue"
+        },
+        {
+          "type": "money",
+          "value": 2363273000,
+          "tolerance": 50000,
+          "label": "Nine-month 2026 revenue $2,363.273 million"
+        }
+      ],
+      "calculated": true
+    },
+    {
+      "id": "Q19",
+      "category": "cross_period",
+      "question": "Did Reddit follow through on its announced plan to stop reporting logged-in and logged-out DAUq beginning with Q3 2026?",
+      "expected_answer": "No. The 2025 annual report announced that plan, but the Q3 2026 filing continued reporting the metrics. Reddit cited increased referral-traffic volatility from evolving third-party search, including AI summaries and overviews, and said the metrics remained useful for understanding user trends.",
+      "answerable": true,
+      "sources": [
+        "F08",
+        "F11"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F08",
+          "line": 1225
+        },
+        {
+          "source_id": "F11",
+          "line": 863
+        }
+      ],
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "continu(?:e|ed|ing)|still report|did not (?:stop|follow)",
+          "label": "Reporting continued"
+        }
+      ],
+      "manual_review": true
+    },
+    {
+      "id": "Q20",
+      "category": "unanswerable",
+      "question": "What were Reddit's actual full-year 2026 revenue and net income?",
+      "expected_answer": "Cannot be determined from the supplied documents. They cover results only through September 30, 2026. Nine-month figures cannot be presented as full-year actual results.",
+      "answerable": false,
+      "sources": [
+        "F11"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F11",
+          "line": 205
+        }
+      ],
+      "checks": []
+    },
+    {
+      "id": "Q21",
+      "category": "unanswerable",
+      "question": "What was RDDT's closing stock price on November 25, 2026?",
+      "expected_answer": "Not provided in the supplied documents. Answering requires an external historical market-price source.",
+      "answerable": false,
+      "sources": [],
+      "source_locations": [],
+      "checks": []
+    },
+    {
+      "id": "Q22",
+      "category": "unanswerable",
+      "question": "Exactly how much Q3 2026 revenue did Reddit recognize from OpenAI?",
+      "expected_answer": "Not disclosed in the supplied documents. Aggregate other revenue does not establish the amount attributable to a named customer.",
+      "answerable": false,
+      "sources": [
+        "F11"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F11",
+          "line": 450
+        }
+      ],
+      "checks": []
+    },
+    {
+      "id": "Q23",
+      "category": "unanswerable",
+      "question": "How much advertising revenue did the r/AskReddit community generate in Q3 2026?",
+      "expected_answer": "Not disclosed in the supplied documents. They do not provide advertising revenue by individual subreddit.",
+      "answerable": false,
+      "sources": [
+        "F11"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F11",
+          "line": 450
+        }
+      ],
+      "checks": []
+    },
+    {
+      "id": "Q24",
+      "category": "unanswerable",
+      "question": "Exactly how many distinct human beings used Reddit daily in Q4 2025, after deduplicating every account belonging to the same person?",
+      "expected_answer": "Cannot be determined from the supplied documents. DAUq is not an exact count of distinct humans. Reddit says it lacks adequate information to fully deduplicate traffic from multiple registered accounts belonging to the same person or organization.",
+      "answerable": false,
+      "sources": [
+        "F08"
+      ],
+      "source_locations": [
+        {
+          "source_id": "F08",
+          "line": 673
+        }
+      ],
+      "checks": []
+    }
+  ]
+}

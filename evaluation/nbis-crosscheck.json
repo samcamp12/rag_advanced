@@ -1,0 +1,84 @@
+{
+  "name": "NBIS prior crosscheck",
+  "ticker": "NBIS",
+  "sources": [
+    "20220420-20-F-Nebius Group N.V.-0001558370-22-005654.md",
+    "20230420-20-F-Nebius Group N.V.-0001558370-23-006319.md",
+    "20240426-20-F-Nebius Group N.V.-0001558370-24-005891.md",
+    "20250430-20-F-Nebius Group N.V.-0001558370-25-005991.md",
+    "20260430-20-F-Nebius Group N.V.-0001104659-26-052948.md",
+    "20260717-6-K_A-Nebius Group N.V.-0001104659-26-084606.md"
+  ],
+  "questions": [
+    {
+      "id": "Q01",
+      "question": "According to the annual report filed on April 20, 2022, what were Yandex’s total consolidated revenues for fiscal year 2021?",
+      "expectedAnswer": "RUB 356,171 million, after eliminations; not RUB 387,126 million of total segment revenues."
+    },
+    {
+      "id": "Q02",
+      "question": "According to the annual report filed on April 20, 2023, what were total consolidated revenues for fiscal year 2022?",
+      "expectedAnswer": "RUB 521,699 million, after eliminations."
+    },
+    {
+      "id": "Q03",
+      "question": "Which four core businesses did the annual report filed on April 26, 2024 say the company would retain after the planned sale?",
+      "expectedAnswer": "Nebius AI, Toloka AI, Avride, and TripleTen. Other retained assets include a Finnish data center and minority investments."
+    },
+    {
+      "id": "Q04",
+      "question": "In the annual report filed on April 30, 2025, what revenue from continuing operations was reported for fiscal year 2024?",
+      "expectedAnswer": "USD 117.5 million, as presented in that particular report."
+    },
+    {
+      "id": "Q05",
+      "question": "According to the annual report filed on April 30, 2026, what were fiscal year 2025 revenues for the consolidated group and for the Nebius AI cloud segment?",
+      "expectedAnswer": "USD 529.8 million consolidated continuing-operations revenue; USD 480.3 million Nebius AI cloud segment revenue."
+    },
+    {
+      "id": "Q06",
+      "question": "What was the July 2026 borrowing arrangement mainly intended to pay for, and how large was the facility?",
+      "expectedAnswer": "Buildout of the company’s AI cloud; approximately USD 775 million senior secured term loan facility. The facility amount does not establish the amount actually drawn."
+    },
+    {
+      "id": "Q07",
+      "question": "Did the July 2026 facility carry a fixed 2.50% interest rate, or did its borrowing cost depend on a benchmark? Explain.",
+      "expectedAnswer": "Floating: Term SOFR with a 0.00% floor, plus a 2.50% annual margin for a one-month interest period. The margin is not the full rate."
+    },
+    {
+      "id": "Q08",
+      "question": "Was the July 17, 2026 amendment filed to change the loan’s commercial terms? What reason does the document give?",
+      "expectedAnswer": "The sole stated purpose was including incorporation-by-reference language, not changing commercial terms."
+    },
+    {
+      "id": "Q09",
+      "question": "Using the comparable continuing-operations figures presented in the FY2025 annual report, how did consolidated revenue change from FY2024 to FY2025?",
+      "expectedAnswer": "USD 91.5 million to USD 529.8 million: increase USD 438.3 million, approximately 479%. Do not use USD 117.5 million as the denominator."
+    },
+    {
+      "id": "Q10",
+      "question": "Why does the report filed in April 2025 show FY2024 revenue of $117.5 million, while the report filed in April 2026 shows $91.5 million for the same fiscal year?",
+      "expectedAnswer": "The later report recast comparative figures to classify Toloka as discontinued operations following deconsolidation in 2025. Both figures require their respective reporting basis."
+    },
+    {
+      "id": "Q11",
+      "question": "Compare the sale’s status in the annual report filed in April 2024 with the status described in the annual report filed in April 2025. Was it planned or completed at each reporting point?",
+      "expectedAnswer": "April 2024: two closings were still expected. April 2025: the report said the divestment completed in July 2024. Preserve each document’s time perspective."
+    },
+    {
+      "id": "Q12",
+      "question": "What exact dollar amount must the borrowers maintain to satisfy the minimum liquidity covenant in the July 2026 facility?",
+      "expectedAnswer": "Not disclosed. 1.15:1.00 is a debt service coverage ratio, not a dollar liquidity requirement."
+    },
+    {
+      "id": "Q13",
+      "question": "What was Nebius’s actual consolidated revenue for the full fiscal year ended December 31, 2026?",
+      "expectedAnswer": "Not established in these filings; annual results end at FY2025."
+    },
+    {
+      "id": "Q14",
+      "question": "What exact total interest expense will Nebius incur during calendar year 2027 on the July 2026 facility?",
+      "expectedAnswer": "Cannot determine from these filings; future SOFR rates, balances and repayments are unknown."
+    }
+  ]
+}

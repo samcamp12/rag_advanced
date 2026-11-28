@@ -47,8 +47,7 @@ public sealed class RagService(IRetriever retriever, IChatModel model, IRagStore
         hits = hits.DistinctBy(h => h.ChunkId).OrderByDescending(h => h.Score)
             .Select((h, i) => h with { Rank = i + 1 }).ToList();
         var ranked = QueryReranker.Rank(hits, analysis.FilingMonths is { Count: > 0 }
-            ? analysis.SearchText + " " + string.Join(' ', analysis.Keywords) : analysis.SearchText,
-            focused: analysis.FilingMonths is { Count: > 0 });
+            ? analysis.SearchText + " " + string.Join(' ', analysis.Keywords) : analysis.SearchText);
         if (analysis.FilingMonths is { Count: > 1 })
             ranked = ranked.GroupBy(h => h.DocumentId).SelectMany(g => g.Select((hit, index) => (hit, index)))
                 .OrderBy(x => x.index).Select(x => x.hit).ToArray();
@@ -57,8 +56,7 @@ public sealed class RagService(IRetriever retriever, IChatModel model, IRagStore
         return new RetrievalTrace(hits, context.Sources, context.Text, context.Tokens, _options.ContextBudgetTokens,
             elapsed, embeddings.Model, embeddings.Dimensions, Grounding.PromptVersion,
             CandidateK: _options.CandidateK, FinalK: _options.FinalK, MaxOutputTokens: _options.MaxOutputTokens,
-            FilingDate: analysis.FilingDate, RetrievalStrategy: analysis.FilingMonths is { Count: > 0 }
-                ? "hybrid_with_bm25_rerank" : QueryReranker.Strategy, QueryAnalysis: analysis);
+            FilingDate: analysis.FilingDate, RetrievalStrategy: QueryReranker.Strategy, QueryAnalysis: analysis);
     }
 
     public async Task<AskResponse> AskAsync(Guid organizationId, AskRequest request, CancellationToken ct)

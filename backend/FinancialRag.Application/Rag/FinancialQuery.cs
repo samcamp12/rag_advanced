@@ -66,6 +66,13 @@ public static partial class FinancialQuery
                 working = AliasRegex(alias.Value, alias.IsTicker).Replace(working, " ");
 
         working = ReportBoilerplate().Replace(working, " ");
+        // A profit-versus-loss paraphrase commonly asks about net income. Add the
+        // accounting vocabulary for retrieval, while generation keeps the original
+        // question. Do not rewrite explicit gross/operating/segment profit metrics.
+        if (Regex.IsMatch(working, @"\bprofit\b", RegexOptions.IgnoreCase)
+            && Regex.IsMatch(working, @"\bloss\b", RegexOptions.IgnoreCase)
+            && !Regex.IsMatch(working, @"\b(?:net income|gross|operating|segment|EBITDA)\b", RegexOptions.IgnoreCase))
+            working += " net income";
         var keywords = Word().Matches(working).Select(m => m.Value).Where(w => !Filler.Contains(w))
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray();
         if (months.Length > 1)
